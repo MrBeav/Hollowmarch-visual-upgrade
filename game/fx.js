@@ -32,6 +32,56 @@ export class Sparks { constructor(n = 1100) { this.n = n; this.i = 0; this.p = n
   burst(p, n, sp, col, size, life, grav, dir) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, u = Math.random() * 2 - 1, s = sp * (.3 + Math.random()), q = Math.sqrt(1 - u * u); this.add(p.x, p.y, p.z, Math.cos(a) * q * s + (dir?.x || 0) * sp, u * s + sp * .4, Math.sin(a) * q * s + (dir?.z || 0) * sp, ...col, size * (.5 + Math.random()), life * (.5 + Math.random()), grav); } }
   step(dt) { for (let i = 0; i < this.n; i++) { if (this.l[i * 2] <= 0) continue; const o = i * 3, k = this.l[i * 2] -= dt; if (k <= 0) { this.c[i * 4 + 3] = 0; continue; } this.v[o + 1] -= this.gr[i] * dt; for (let j = 0; j < 3; j++) this.p[o + j] += this.v[o + j] * dt; if (this.p[o + 1] < .03) { this.p[o + 1] = .03; this.v[o + 1] *= -.4; this.v[o] *= .7; this.v[o + 2] *= .7; } const f = Math.min(1, dt * 2.2); if (k < this.l[i * 2 + 1] * .6) for (let j = 0; j < 3; j++) this.c[i * 4 + j] *= 1 - f * 1.4; } this.pa.needsUpdate = this.ca.needsUpdate = true; }
 }
+// Short-lived, world-space visual effects. None participate in hit detection.
+// Custom additive blend preserves the scene alpha used by the reflection pass.
+const FX_BLEND = {transparent:true,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneFactor,blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor};
+const FX_COL = {metal:[3.8,2.15,.8],bone:[.8,.65,.44],stone:[.95,.69,.42],shell:[.6,.8,.4],parry:[3.4,3.1,2.2],fire:[3.8,1.05,.16],frost:[.37,1.6,3.5],dust:[.45,.32,.22],boss:[2.7,.65,.13]};
+const FX_QUAD = `uniform float ground;varying vec2 v;void main(){v=uv*2.-1.;vec4 p=modelViewMatrix*vec4(0.,0.,0.,1.);if(ground>.5)gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);else{p.xy+=position.xy*length(modelMatrix[0].xyz);gl_Position=projectionMatrix*p;}}`;
+const FX_PULSE = `uniform vec3 c;uniform float age,ground,seed;varying vec2 v;${NS}
+void main(){float t=clamp(age,0.,1.),r=length(v),a=atan(v.y,v.x),fade=pow(1.-t,1.7),k;
+ if(ground>.5){float radius=.15+.76*t;float wobble=(n(v*9.+seed)-.5)*.07;float d=(r-radius+wobble)/(.10+.035*t);float ring=exp(-d*d);float grit=fb(v*12.+seed+t*2.);k=ring*(.28+grit*.5)+exp(-((r-radius+.12)/.19)*((r-radius+.12)/.19))*.16*grit;}
+ else {float core=exp(-r*r*31.)*pow(1.-t,3.);float rays=pow(max(0.,cos(a*5.+seed+r*4.)),9.)*exp(-r*4.5);float d=(r-(.18+t*.56))/.115;float rim=exp(-d*d)*.19;k=core*1.7+rays*.55+rim;}
+ gl_FragColor=vec4(c*k*fade*(1.-smoothstep(.80,1.,r)),0.);
+}`;
+export class CombatFX {
+  constructor(n=20, max=320) {
+    this.group=new THREE.Group(); this.pulses=[]; this.streaks=[]; this.max=max; this.rng=87231;
+    const q=new THREE.PlaneGeometry(1,1);
+    for(let i=0;i<n;i++){const u={c:{value:new THREE.Color()},age:{value:1},ground:{value:0},seed:{value:0}};
+      const m=new THREE.Mesh(q,new THREE.ShaderMaterial({...FX_BLEND,side:THREE.DoubleSide,uniforms:u,vertexShader:FX_QUAD,fragmentShader:FX_PULSE}));
+      m.visible=false;m.frustumCulled=false;m.renderOrder=7;this.group.add(m);this.pulses.push({m,u,t:1,life:0});}
+    const g=new THREE.BufferGeometry();
+    this.pos=new THREE.BufferAttribute(new Float32Array(max*6),3).setUsage(THREE.DynamicDrawUsage);
+    this.light=new THREE.BufferAttribute(new Float32Array(max*6),3).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('position',this.pos);g.setAttribute('aLight',this.light);g.setDrawRange(0,0);
+    this.lines=new THREE.LineSegments(g,new THREE.ShaderMaterial({...FX_BLEND,vertexShader:`attribute vec3 aLight;varying vec3 vLight;void main(){vLight=aLight;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,fragmentShader:`varying vec3 vLight;void main(){gl_FragColor=vec4(vLight,0.);}`}));
+    this.lines.frustumCulled=false;this.lines.renderOrder=8;this.group.add(this.lines);
+  }
+  rand(){this.rng=(Math.imul(this.rng,1664525)+1013904223)>>>0;return this.rng/4294967296;}
+  pulse(p,kind,radius,life,ground=false){const s=this.pulses.find(s=>s.t>=s.life)||this.pulses.reduce((a,b)=>a.t/a.life>b.t/b.life?a:b);
+    s.t=0;s.life=life;s.m.position.copy(p);s.m.rotation.x=ground?-Math.PI/2:0;s.m.scale.setScalar(radius*2);s.u.c.value.setRGB(...FX_COL[kind]);s.u.age.value=0;s.u.ground.value=ground?1:0;s.u.seed.value=this.rand()*18;s.m.visible=true; }
+  line(p,v,kind,life,grav,len){if(this.streaks.length>=this.max)this.streaks.shift();this.streaks.push({p:p.clone(),v:v.clone(),c:FX_COL[kind],t:0,life,grav,len});}
+  impact(p,dir,kind='metal',power=1){
+    this.pulse(p,kind,.22*power,.16+.05*power);
+    const n=new THREE.Vector3(dir?.x||0,dir?.y||0,dir?.z||0);if(n.lengthSq()<.001)n.set(0,1,0);n.normalize();
+    const metallic=kind==='metal'||kind==='parry',count=Math.round((metallic?17:9)*power);
+    for(let i=0;i<count;i++){const v=new THREE.Vector3(this.rand()-.5,this.rand()-.28,this.rand()-.5).multiplyScalar(metallic?4.8:2.8).addScaledVector(n,1.8+this.rand()*2.3).multiplyScalar(power);this.line(p,v,kind,.16+this.rand()*.30,metallic?7:9,.035+this.rand()*.035);}
+  }
+  ground(p,radius,kind='dust',life=.65){this.pulse(p,kind,radius,life,true);}
+  wake(p,v,kind){const drift=v.clone().multiplyScalar(.045);this.line(p,drift,kind,.16,0,.15); }
+  step(dt){
+    for(const s of this.pulses){if(s.t>=s.life){s.m.visible=false;continue;}s.t+=dt;s.u.age.value=Math.min(1,s.t/s.life);s.m.visible=s.t<s.life;}
+    this.streaks=this.streaks.filter(s=>(s.t+=dt)<s.life);let i=0;
+    for(const s of this.streaks){s.v.y-=s.grav*dt;s.p.addScaledVector(s.v,dt);const f=(1-s.t/s.life)**2, k=i++*2,tail=s.len*(.65+.35*f);this.pos.setXYZ(k,s.p.x,s.p.y,s.p.z);this.pos.setXYZ(k+1,s.p.x-s.v.x*tail,s.p.y-s.v.y*tail,s.p.z-s.v.z*tail);this.light.setXYZ(k,s.c[0]*f,s.c[1]*f,s.c[2]*f);this.light.setXYZ(k+1,0,0,0);}
+    this.lines.geometry.setDrawRange(0,i*2);this.pos.needsUpdate=this.light.needsUpdate=true;
+  }
+  clear(){this.streaks.length=0;for(const s of this.pulses){s.t=s.life;s.m.visible=false;}this.lines.geometry.setDrawRange(0,0);}
+}
+const haloMaterials=new Map(),haloGeo=new THREE.PlaneGeometry(1,1);
+export function spellHalo(m,mine){
+  let mat=haloMaterials.get(mine);if(!mat){mat=new THREE.ShaderMaterial({...FX_BLEND,uniforms:{uTime:U.uTime,c:{value:new THREE.Color(...FX_COL[mine?'fire':'frost'])}},vertexShader:`varying vec2 v;void main(){v=uv*2.-1.;vec4 p=modelViewMatrix*vec4(0.,0.,0.,1.);p.xy+=position.xy*.58;gl_Position=projectionMatrix*p;}`,fragmentShader:`uniform float uTime;uniform vec3 c;varying vec2 v;${NS}void main(){float r=length(v),a=atan(v.y,v.x),t=uTime*3.;float turbulence=fb(v*6.+vec2(t,-t));float d=(r-.34-(turbulence-.5)*.19)/.11;float rim=exp(-d*d);float spiral=pow(.5+.5*cos(a*3.+r*16.-t*2.),5.)*exp(-r*3.);gl_FragColor=vec4(c*(exp(-r*r*12.)*.8+rim*.22+spiral*.22)*(1.-smoothstep(.7,1.,r)),0.);}`});haloMaterials.set(mine,mat);}
+  const o=new THREE.Mesh(haloGeo,mat);o.renderOrder=7;o.frustumCulled=false;m.add(o);return o;
+}
 // Synthesised sound: no audio files to download
 export class Sound {
   constructor() { this.vol = .7; }
