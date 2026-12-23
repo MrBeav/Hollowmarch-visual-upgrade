@@ -35,24 +35,36 @@ export class Post {
       float n3(vec3 x){vec3 i=floor(x),f=x-i;f=f*f*(3.-2.*f);return textureLod(tN,(i+f+.5)/32.,0.).r;}
       void main(){vec3 P=vp(vUv);float L=min(length(P),uFar);vec2 q=mod(floor(gl_FragCoord.xy),4.);float j=fract((q.x+q.y*4.)*.4375+.03);
        j=fract(j+uFr*.618034);vec3 o=uCW[3].xyz,d=normalize((uCW*vec4(P,0.)).xyz);vec3 acc=vec3(0);float T=1.,st=L/float(STEPS);
-       for(int i=0;i<STEPS;i++){vec3 p=o+d*(float(i)+j)*st;vec2 g=p.xz*uGI;float dn=uDens*(1.35-.22*p.y)*(.45+1.1*n3(p*.55+vec3(uTime*.12,-uTime*.05,uTime*.07)));dn=max(dn,.004)*exp(min(p.y+.5,0.)*1.6);
+       for(int i=0;i<STEPS;i++){vec3 p=o+d*(float(i)+j)*st;vec2 g=p.xz*uGI;float dn=uDens*max(.35,1.35-.22*p.y)*(.45+1.1*n3(p*.55+vec3(uTime*.12,-uTime*.05,uTime*.07)));
+        #ifdef SHAFT
+         // Slow, broken banks of damp mist, strongest near the floor. Keep the same ray budget.
+         float groundMist=(1.-smoothstep(.1,1.4,p.y))*(.35+.65*n3(p*vec3(.38,1.1,.38)+vec3(-uTime*.045,0.,uTime*.025)));
+         dn+=uDens*.36*groundMist;
+        #endif
+        dn=max(dn,0.)*exp(min(p.y+.5,0.)*1.6);
         vec3 c0=textureLod(uL0,g,0.).rgb,w=p-uPL;float mine=1.;
         #ifdef SHAFT
          mine=sh(uS0,w,uTS,.12,15.);
          #if SHAFT > 1
-          #define WT(I,S) if(uW[I].w>.01){vec3 q=p-uW[I].xyz;float d2=dot(q,q);if(d2<64.){float s=sh(S,q,1./2048.,.25,15.),k=uW[I].w*smoothstep(64.,9.,d2);c0*=mix(1.,s,k*.85);c0+=uTC*s*k*4.5/(d2+.5);}}
+          #define WT(I,S) if(uW[I].w>.01){vec3 q=p-uW[I].xyz;float d2=dot(q,q);if(d2<64.){float s=sh(S,q,1./2048.,.25,15.),k=uW[I].w*(1.-smoothstep(9.,64.,d2));c0*=mix(1.,s,k*.85);c0+=uTC*s*k*4.5/(d2+.5);}}
           WT(0,uS1) WT(1,uS2) WT(2,uS3)
          #endif
         #endif
-        vec3 c=c0*.13+textureLod(uL2,g,0.).rgb*.38+textureLod(uGD,g,0.).rgb*.13;c+=uPC*mine/(dot(w,w)+1.2)*.135;
+        vec3 c=c0*.13+textureLod(uL2,g,0.).rgb*.38+textureLod(uGD,g,0.).rgb*.13;float scatter=1.;
         #ifdef SHAFT
-         for(int m=0;m<2;m++)if(uM[m].w>.01){vec2 q=p.xz-uM[m].xy;q-=vec2(.16,.10)*(uM[m].z-p.y);float r=max(abs(q.x),abs(q.y));float e=smoothstep(1.5,1.1,r+.3*(n3(vec3(q*3.1,uTime*.04))-.5))*(.55+.9*n3(vec3(p.x*2.6,p.y*.35-uTime*.05,p.z*2.6)));c+=uMC*uM[m].w*e*smoothstep(-.4,.8,p.y);dn+=e*.05*uM[m].w;}
+         // Forward scattering brightens visible shafts when the torch is ahead of the viewer.
+         float mu=dot(-d,w*inversesqrt(max(dot(w,w),.01)));
+         scatter=.8+.85*pow(clamp(mu*.5+.5,0.,1.),3.);
+        #endif
+        c+=uPC*mine*scatter/(dot(w,w)+1.2)*.135;
+        #ifdef SHAFT
+         for(int m=0;m<2;m++)if(uM[m].w>.01){vec2 q=p.xz-uM[m].xy;q-=vec2(.16,.10)*(uM[m].z-p.y);float r=max(abs(q.x),abs(q.y));float e=(1.-smoothstep(1.1,1.5,r+.3*(n3(vec3(q*3.1,uTime*.04))-.5)))*(.55+.9*n3(vec3(p.x*2.6,p.y*.35-uTime*.05,p.z*2.6)));c+=uMC*uM[m].w*e*smoothstep(-.4,.8,p.y);dn+=e*.05*uM[m].w;}
         #endif
         float a=exp(-dn*st);acc+=T*(1.-a)*c;T*=a;}
        float ao=1.;
        #ifdef AO
         if(L<30.){vec3 N=normalize(cross(dFdx(P),dFdy(P)));float R=.55,s=0.;float sc=R*uP[1][1]*.5/-P.z;float ph=j*6.283;
-         for(int i=0;i<10;i++){float a=ph+float(i)*2.39996,r=sqrt((float(i)+.5)/10.);vec2 u=vUv+vec2(cos(a)*uRes.y/uRes.x,sin(a))*r*min(sc,.25);vec3 v=vp(u)-P;float l=length(v)+1e-4;s+=max(0.,dot(v/l,N)-.12)*smoothstep(R*1.6,R*.3,l);}
+         for(int i=0;i<10;i++){float a=ph+float(i)*2.39996,r=sqrt((float(i)+.5)/10.);vec2 u=vUv+vec2(cos(a)*uRes.y/uRes.x,sin(a))*r*min(sc,.25);vec3 v=vp(u)-P;float l=length(v)+1e-4;s+=max(0.,dot(v/l,N)-.12)*(1.-smoothstep(R*.3,R*1.6,l));}
          ao=clamp(1.-s/10.*2.1,0.,1.);}
        #endif
        gl_FragColor=vec4(acc,T);aoOut}`.replace('aoOut', 'gl_FragColor.a=floor(T*63.+.5)+ao*.98;'), this.fx, { STEPS: 20, AO: 1 });
@@ -95,13 +107,17 @@ export class Post {
     this.up.blending = THREE.AdditiveBlending;
     this.fin = mk(/* glsl */`uniform sampler2D t,tB;uniform vec2 px;uniform float uTime,uHurt,uLow,uExp,uSharp,uFade;
       vec3 aces(vec3 x){x*=.72;mat3 a=mat3(.59719,.076,.0284,.35458,.90834,.13383,.04823,.01566,.83777),b=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);x=a*x;x=(x*(x+.0245786)-.000090537)/(x*(.983729*x+.432951)+.238081);return clamp(b*x,0.,1.);}
-      vec3 tm(vec2 u){return aces((texture2D(t,u).rgb+texture2D(tB,u).rgb*.10)*uExp);}
+      vec3 tm(vec2 u){return aces((texture2D(t,u).rgb+texture2D(tB,u).rgb*.12)*uExp);}
       void main(){vec2 c=vUv-.5;float r=dot(c,c);vec3 o=tm(vUv);
-       vec2 ca=c*r*.006*(1.+uHurt*5.);o.r=tm(vUv+ca).r;o.b=tm(vUv-ca).b;
+       vec2 ca=c*r*.002*(1.+uHurt*9.);o.r=tm(vUv+ca).r;o.b=tm(vUv-ca).b;
        vec3 nb=(tm(vUv+vec2(px.x,0))+tm(vUv-vec2(px.x,0))+tm(vUv+vec2(0,px.y))+tm(vUv-vec2(0,px.y)))*.25;o=clamp(o+(o-nb)*uSharp,0.,1.);
-       o*=1.-r*.62;float g=dot(o,vec3(.3,.6,.1));o=mix(vec3(g),o,.86);o=max(o+vec3(-.0016,.0004,.0022)*(1.-smoothstep(0.,.25,g)),0.);o=mix(o,g*vec3(1.05,.55,.5),uLow*.55);o+=vec3(.5,.02,.0)*(uHurt*.9+uLow*.18)*smoothstep(.08,.55,r);
+       // Cool stone and warm firelight: a restrained grade with no crushed black offset.
+       o*=1.-r*.43;float g=dot(o,vec3(.3,.6,.1));o=mix(vec3(g),o,.89);
+       float shade=1.-smoothstep(.025,.32,g),warm=smoothstep(.0,.25,max(o.r-o.b,0.));
+       o*=mix(vec3(1.),vec3(.87,1.01,1.14),shade*(1.-warm));
+       o=mix(o,o*vec3(1.035,1.0,.95),warm*smoothstep(.08,.55,g));o=mix(o,g*vec3(1.05,.55,.5),uLow*.55);o+=vec3(.5,.02,.0)*(uHurt*.9+uLow*.18)*smoothstep(.08,.55,r);
        o=mix(12.92*o,1.055*pow(max(o,vec3(1e-5)),vec3(1./2.4))-.055,step(.0031308,o));
-       float n=fract(sin(dot(gl_FragCoord.xy+fract(uTime)*61.,vec2(12.9898,78.233)))*43758.5453);o+=(n-.5)*.022;gl_FragColor=vec4(o*uFade,1.);}`,
+       float n=fract(sin(dot(gl_FragCoord.xy+fract(uTime)*61.,vec2(12.9898,78.233)))*43758.5453);o=clamp(o+(n-.5)*.009,0.,1.);gl_FragColor=vec4(o*uFade,1.);}`,
       { t:u(null), tB:u(null), px:u(new THREE.Vector2()), uTime:U.uTime, uHurt:u(0), uLow:u(0), uExp:u(1), uSharp:u(.35), uFade:u(1) });
     this.rts = [];
   }
