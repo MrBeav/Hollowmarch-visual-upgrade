@@ -7,9 +7,9 @@ export const N = 40, C = 3, CH = 5, LT = 8, G = N * LT;
 export const rng = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 import { Vaults } from './vault.js';
 export const THEMES = [
-  { name: 'The Drowned Crypts', wall: [1.0, .97, .92], torch: [1, .67, .40], amb: [.074, .090, .104], wet: .95, fungus: 0x1f8fb0, dens: .012 },
-  { name: 'The Bone Galleries', wall: [.93, 1.02, .96], torch: [.70, 1, .66], amb: [.076, .096, .098], wet: .75, fungus: 0x3fae5a, dens: .017 },
-  { name: 'The Cinder Throne', wall: [.72, .62, .58], torch: [1, .54, .28], amb: [.104, .076, .074], wet: .35, fungus: 0xc04a18, dens: .011 } ];
+  { name: 'The Drowned Crypts', look: 1, wall: [.90, 1.03, .96], torch: [1, .66, .37], amb: [.061, .102, .092], wet: 1.08, fungus: 0x278e73, dens: .020 },
+  { name: 'The Bone Galleries', look: 2, wall: [.86, .91, .98], torch: [1, .66, .39], amb: [.063, .075, .117], wet: .48, fungus: 0x567b89, dens: .013 },
+  { name: 'The Cinder Throne', look: 3, wall: [.79, .68, .59], torch: [1, .48, .22], amb: [.106, .072, .061], wet: .24, fungus: 0xc04a18, dens: .016 } ];
 const M4 = THREE.Matrix4, V3 = THREE.Vector3, cache = {};
 // ---- geometry helpers -------------------------------------------------------
 export function boxUV(g, s = 1 / 3) { // project texture along each triangle's main axis, in metres
@@ -158,6 +158,50 @@ const P = {
     for (const side of [-1,1]) for (const yy of [-.40,.40]) o.push({m:'iron',s:3,g:at(new THREE.SphereGeometry(.018,8,6),side*.27,yy,.146,0,0,0,new V3(1,1,.55))});
     return o;
   },
+  // Wall fixtures fit entirely inside the existing narrow architectural trim.
+  floodOutlet() {
+    const o = [{m:'trim',g:at(bev(.65,.66,.09,.035),0,.33,.055)}, {m:'hole',g:at(new THREE.PlaneGeometry(.37,.39),0,.31,.106)}];
+    for(let i=-2;i<=2;i++)o.push({m:'iron',s:3,g:at(bev(.026,.42,.035,.005),i*.075,.31,.13)});
+    for(const y of [.14,.48])o.push({m:'iron',s:3,g:at(bev(.42,.034,.045,.006),0,y,.135)});
+    for(const x of [-.25,.25])for(const y of [.12,.54])o.push({m:'bronze',g:at(new THREE.SphereGeometry(.018,8,6),x,y,.12,0,0,0,new V3(1,1,.5))});
+    return o;
+  },
+  prisonIron() {
+    const o=[{m:'iron',s:2,g:at(bev(.94,.19,.065,.014),0,0,.065)}];
+    for(const x of [-.37,.37]) {
+      o.push({m:'iron',s:2,g:at(bev(.18,.25,.045,.012),x,0,.10)}, {m:'iron',s:3,g:at(new THREE.TorusGeometry(.08,.017,7,18),x,-.07,.15)});
+      for(let i=0;i<8;i++)o.push({m:'iron',s:4,g:at(new THREE.TorusGeometry(.033,.008,5,10),x+Math.sign(x)*i*.035,-.16-i*.065,.15,0,i%2?Math.PI/2:0,0,new V3(.9,1.4,1))});
+    }
+    for(let i=-1;i<=1;i++)o.push({m:'iron',s:3,g:at(new THREE.SphereGeometry(.025,8,6),i*.23,.015,.116,0,0,0,new V3(1,1,.6))});
+    return o;
+  },
+  wardenPanel() {
+    const o=[{m:'drum',g:at(bev(1.68,2.65,.13,.04),0,0,.08)}, {m:'trim',g:at(bev(1.83,.16,.21,.025),0,1.36,.11)}, {m:'trim',g:at(bev(1.78,.14,.20,.025),0,-1.35,.11)}];
+    for(const s of [-1,1]){
+      o.push({m:'trim',g:at(bev(.16,2.50,.15,.023),s*.78,0,.15)});
+      o.push({m:'bronze',s:2,g:taper([[s*.16,.13,.22],[s*.48,.48,.22],[s*.52,.9,.22],[s*.29,1.07,.22]],.056,.08,20,9)});
+      for(let i=0;i<5;i++)o.push({m:'bronze',g:at(bev(.20,.035,.025,.006),s*.43,-.50-i*.13,.163,0,0,s*.35)});
+    }
+    o.push({m:'bronze',g:at(new THREE.TorusGeometry(.54,.034,8,48),0,.23,.19)}, {m:'trim',g:at(skullGeo(.28),0,.24,.22,0,0,0,new V3(1,1,.32))});
+    o.push({m:'bronze',g:at(bev(.28,.46,.055,.018),0,-.51,.18,0,0,Math.PI/4)});
+    return o;
+  },
+  ritualInlay() {
+    const o=[], ring=(r,w,mat)=>o.push({m:mat,g:at(new THREE.RingGeometry(r-w/2,r+w/2,120),0,.014,0,-Math.PI/2)});
+    ring(4.9,.24,'sealDark');ring(4.88,.045,'seal');ring(4.67,.04,'seal');
+    ring(3.65,.065,'seal');ring(1.42,.11,'sealDark');ring(1.36,.035,'seal');
+    // Original geometric heraldry: radial keys, paired triangles and a central diamond.
+    for(let i=0;i<16;i++){
+      const a=i*Math.PI/8,x=Math.cos(a)*4.27,z=Math.sin(a)*4.27;
+      o.push({m:'seal',g:at(new THREE.PlaneGeometry(.05,.46),x,.016,z,-Math.PI/2,-a+Math.PI/2)});
+      o.push({m:'seal',g:at(new THREE.RingGeometry(.12,.15,3),x,.017,z,-Math.PI/2,0,a)});
+    }
+    for(let i=0;i<4;i++){const a=i*Math.PI/2;
+      o.push({m:'seal',g:at(new THREE.PlaneGeometry(.047,1.38),Math.sin(a)*2.55,.016,Math.cos(a)*2.55,-Math.PI/2,0,a)});
+    }
+    o.push({m:'seal',g:at(new THREE.RingGeometry(.65,.71,4),0,.018,0,-Math.PI/2)});
+    return o;
+  },
   gate() { const o = P.arch(3.4).map(x => x); for (let i = 0; i < 6; i++) o.push({ m: 'wood', g: at(bev(.355, 3.05, .12, .015), -.93 + i * .372, 1.52, -.12) }); for (const y of [.45, 1.3, 2.15]) o.push({ m: 'iron', g: at(bev(2.2, .13, .05, .012), 0, y, -.03) }); for (let i = 0; i < 18; i++) o.push({ m: 'iron', g: at(new THREE.SphereGeometry(.03, 8, 6), -.93 + (i % 6) * .372, [.45, 1.3, 2.15][i / 6 | 0], .0) }); o.push({ m: 'iron', g: at(new THREE.TorusGeometry(.13, .022, 8, 18), .28, 1.2, .03) }, { m: 'iron', g: at(new THREE.TorusGeometry(.13, .022, 8, 18), -.28, 1.2, .03) }); return o; },
   shelf(r) { const o = []; for (const s of [-1, 1]) o.push({ m: 'wood', g: at(bev(.08, 2.1, .42, .01), s * .72, 1.05, 0) }); for (let y = 0; y < 5; y++) o.push({ m: 'wood', g: at(bev(1.4, .05, .4, .01), 0, .1 + y * .48, 0) }); for (let y = 0; y < 4; y++) for (let x = -.6; x < .55;) { const w = .05 + r() * .07, h = .24 + r() * .13; if (r() < .8) o.push({ m: r() < .5 ? 'leather' : 'cloth', g: at(bev(w, h, .27, .008), x + w / 2, .13 + y * .48 + h / 2, .02, 0, 0, r() < .15 ? .2 : 0) }); else if (r() < .3) o.push({ m: 'bone', g: at(skullGeo(.1), x + .1, .21 + y * .48, .05) }), x += .15; x += w + .006; } return o; },
 };
@@ -166,9 +210,9 @@ Object.assign(P, furniture({ at, bev, lathe, skullGeo, longBone, lumpy }), { pil
 export { P as PROTO };
 const beamMat = () => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, uniforms: { uTime: U.uTime }, vertexShader: 'varying vec2 v;varying vec3 n,e;void main(){v=uv;vec4 p=modelViewMatrix*vec4(position,1.);e=-p.xyz;n=normalMatrix*normal;gl_Position=projectionMatrix*p;}', fragmentShader: 'uniform float uTime;varying vec2 v;varying vec3 n,e;void main(){float f=abs(dot(normalize(n),normalize(e)));float s=.75+.25*sin(v.x*50.+sin(uTime*.3+v.x*13.)*2.);gl_FragColor=vec4(vec3(.42,.62,1.)*pow(f,2.2)*.11*s*smoothstep(0.,.25,v.y),0.);}' });
 export function buildMaterials(theme) {
-  const w = new THREE.Color(...theme.wall), W = (t, o) => surf(t, { world: 1, wall: w, ...o }); U.uWet.value = theme.wet;
+  const w = new THREE.Color(...theme.wall), W = (t, o) => surf(t, { world: 1, wall: w, themeLook: theme.look || 0, ...o }); U.uWet.value = theme.wet;
   return { wall: W('wall', { pom: .034 }), floor: W('floor', { pom: .026, wet: 1 }), cobble: W('cobble', { pom: .034, wet: 1 }), ceil: W('vault', { pom: .02 }), rib: W('drum', {}), drum: W('drum', { pom: .012 }), trim: W('carved', {}), stone: W('carved', {}), wood: surf('wood', {}), iron: surf('corroded', { color: 0xc8c0b8 }), bone: surf('bone', {}), branch: surf('branch', { color: 0xc99a72 }), rag: surf('hessian', { color: 0x5a4836 }), clay: surf('carved', { color: 0xc98a62 }), char: surf('carved', { color: 0x30241c, glow: 0xff4a10, glowI: .25 }),
-    wax: surf('bone', { color: 0xfff0d0, glow: 0xff9a40, glowI: .4 }), cloth: surf('linen', { color: 0x8a2f28 }), banner: surf('banner', { torn: 1, side: THREE.DoubleSide }), sigil: surf('steel', { color: 0xffb85a, metal: 1 }), leather: surf('leather'), gold: surf('steel', { color: 0xffb648, metal: 1 }), cflame: glow(9, 4.6, 1.5), root: surf('wood', { color: 0x9a8a78 }), water: W('floor', { water: 1 }), blade: surf('steel', { metal: 1, color: 0xcfd4d8 }), hole: new THREE.MeshBasicMaterial({ color: 0x030202 }), sky: glow(.5, .78, 1.3), beam: beamMat(), web: surf('cloth', { color: 0xf4f0e8, web: 1, side: THREE.DoubleSide }), fungus: surf('bone', { color: 0xa8d8d0, glow: theme.fungus, glowI: 1.5, soft: 1 }) };
+    bronze: surf('corroded', { color: 0xc0a478, metal: .65 }), seal: surf('steel', { color: 0x9f7952, metal: .68, glow: 0xc4591d, glowI: .10, soft: 1 }), sealDark: W('carved', { color: 0x685043 }), wax: surf('bone', { color: 0xfff0d0, glow: 0xff9a40, glowI: .4 }), cloth: surf('linen', { color: 0x8a2f28 }), banner: surf('banner', { torn: 1, side: THREE.DoubleSide }), sigil: surf('steel', { color: 0xffb85a, metal: 1 }), leather: surf('leather'), gold: surf('steel', { color: 0xffb648, metal: 1 }), cflame: glow(9, 4.6, 1.5), root: surf('wood', { color: 0x9a8a78 }), water: W('floor', { water: 1 }), blade: surf('steel', { metal: 1, color: 0xcfd4d8 }), hole: new THREE.MeshBasicMaterial({ color: 0x030202 }), sky: glow(.5, .78, 1.3), beam: beamMat(), web: surf('cloth', { color: 0xf4f0e8, web: 1, side: THREE.DoubleSide }), fungus: surf('bone', { color: 0xa8d8d0, glow: theme.fungus, glowI: 1.5, soft: 1 }) };
 }
 const shell = side => new THREE.MeshBasicMaterial({ colorWrite: false, side, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }); export const SHELL = [shell(THREE.FrontSide), shell(THREE.DoubleSide)];
 export function solid3(l) { // positions only, shared corners welded
@@ -196,7 +240,7 @@ export function generate(seed, depth, planOnly = false) {
   // level ground with nothing special on it, checked a little way round the point
   const plain = (x, z, m = .7) => { for (const [a, b] of [[0, 0], [m, 0], [-m, 0], [0, m], [0, -m]]) { const X = (x + a) / C | 0, Z = (z + b) / C | 0; if (isOpen(X, Z) && (F.k[id(X, Z)] !== '.' || F.o[id(X, Z)] !== ' ')) return false; } return true; }, fy = (x, z) => F.at(x, z);
   // ---- build
-  const mats = buildMaterials(th), group = new THREE.Group(), chunks = new Map(), solids = [], lights = [], flames = [], breakables = [], chests = [], spawns = [], tall = [], hung = [];
+  const mats = buildMaterials(th), group = new THREE.Group(), chunks = new Map(), solids = [], lights = [], flames = [], breakables = [], chests = [], spawns = [], tall = [], hung = [], drips = [];
   const ck = (x, z) => { const k = (x / C / CH | 0) + ',' + (z / C / CH | 0); let c = chunks.get(k); if (!c) chunks.set(k, c = { b: {}, inst: {}, cx: x / C / CH | 0, cz: z / C / CH | 0, objs: [] }); return c; };
   const quad = (m, x, z, a, b, c, d, n, uv) => { const q = ck(x, z).b[m] ||= { p: [], n: [], u: [], g: [] }; for (const [v, t] of [[a, 0], [b, 1], [c, 2], [a, 0], [c, 2], [d, 3]]) { q.p.push(...v); q.n.push(...n); q.u.push(...uv[t]); } };
   const pc = {}, add = (parts, x, y, z, ry = 0, s = 1) => { const m = new M4().compose(new V3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), ry), new V3(s, s, s)); for (const { m: k, g } of parts) (ck(x, z).b[k] ||= { p: [], n: [], u: [], g: [] }).g.push(g.clone().applyMatrix4(m)); };
@@ -238,12 +282,12 @@ export function generate(seed, depth, planOnly = false) {
   for (const o of rooms) { let w = shuffle(walls(o), r); const X = o.cx * C + 1.5, Z = o.cz * C + 1.5, take = () => w.pop();
     vaults.room(o, (x, z) => plain(x, z, .6) && [[1, 1], [1, -1], [-1, 1], [-1, -1]].every(([a, b]) => plain(x + a, z + b, .1)) && Math.max(Math.abs(x - X), Math.abs(z - Z)) > 1.2, d2); for (const [x, z] of o.columns) { add(pr('column', +o.spring.toFixed(2)), x, 0, z, 0); solid(x, z, .52, 1); }
     if (o.type === 'exit') { const b = w.findIndex(([x, z]) => Math.abs(x - X) < 2 || Math.abs(z - Z) < 2), e = w.splice(Math.max(0, b), 1)[0]; exitPos = { x: e[0] + e[2] * .7, z: e[1] + e[3] * .7, ry: Math.atan2(e[2], e[3]) }; add(pr('gate'), e[0] + e[2] * .22, 0, e[1] + e[3] * .22, exitPos.ry); for (const s of [-1, 1]) { const bx = e[0] + e[2] * 1.1 + e[3] * s * 1.95, bz = e[1] + e[3] * 1.1 + e[2] * s * 1.95; add(pr('brazier'), bx, 0, bz); flames.push([bx, 1.42, bz, 1.7]); light(bx, 1.75, bz, 1.2); solid(bx, bz, .42); } }
-    if (o.type === 'boss') { for (const [a, b] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) { const bx = X + a * 2.9, bz = Z + b * 2.9; add(pr('brazier'), bx, 0, bz, 0, 1.3); flames.push([bx, 1.85, bz, 2.4]); light(bx, 2.2, bz, 3, th.torch, 18); solid(bx, bz, .55); } }
+    if (o.type === 'boss') { add(pr('ritualInlay'),X,.0,Z); for (const [a, b] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) { const bx = X + a * 2.9, bz = Z + b * 2.9; add(pr('brazier'), bx, 0, bz, 0, 1.3); flames.push([bx, 1.85, bz, 2.4]); light(bx, 2.2, bz, 3, th.torch, 18); solid(bx, bz, .55); } }
     for (const [sx, sz, qx, qz] of [[1, 1, o.x, o.z], [-1, 1, o.x + o.w, o.z], [1, -1, o.x, o.z + o.d], [-1, -1, o.x + o.w, o.z + o.d]]) if (d2() < .75) { const m = new M4().makeBasis(new V3(sx, -.12, 0), new V3(0, -.12, sz), new V3(0, 1, 0)); m.setPosition(qx * C + sx * .02, o.spring - .1 - d2() * .4, qz * C + sz * .02); const c = proto(P.web())[0]; (ck(qx * C + sx, qz * C + sz).b.web ||= { p: [], n: [], u: [], g: [] }).g.push(c.g.applyMatrix4(m)); }
     const nT = Math.max(2, Math.round((o.w + o.d) * (o.type === 'boss' ? .3 : o.type === 'set' ? .5 : .36))); const used = []; for (let i = 0; i < w.length && used.length < nT; i++) { const e = w[i]; if (used.every(u => Math.hypot(u[0] - e[0], u[1] - e[1]) > 6.5)) { used.push(e); const q = Math.max(0, fy(e[0] + e[2] * .5, e[1] + e[3] * .5)); torch(e[0], Math.min(2.05 + q, o.h - 1.0), e[1], e[2], e[3]); } } w = w.filter(e => !used.includes(e)); const lofty = w.slice(); w = w.filter(e => plain(e[0] + e[2] * 1.2, e[1] + e[3] * 1.2));
     if (o.type === 'set' || o.shape) furnish(o); const bn = Math.min(3, w.length >> 2); for (let i = 0; i < bn && o.h > 4; i++) { const e = take(); if (e) add(pr('banner'), e[0] + e[2] * .05, Math.min(o.h - .7, 3.6), e[1] + e[3] * .05, Math.atan2(e[2], e[3])); }
     const near = (e, d, s = 0) => [e[0] + e[2] * d + e[3] * s, e[1] + e[3] * d + e[2] * s];
-    if (o.type === 'crypt') for (let x = o.x + 1; x < o.x + o.w - 1; x += 2) for (let z = o.z + 1; z < o.z + o.d - 1; z += 2) { const px = x * C + 1.5, pz = z * C + 1.5; add(pr('tomb'), px, 0, pz, r() < .5 ? 0 : Math.PI); for (const q of [-.8, 0, .8]) solid(px, pz + q, .52); if (r() < .6) { if (d2() < .5) { add(pr('candles'), px + .9, 0, pz - 1.1); light(px + .9, .5, pz - 1.1, .16, [1, .55, .22], 5); } else { add(pr('stand'), px + .95, 0, pz - 1.15, d2() * 6); light(px + .95, 1.6, pz - 1.15, .34, [1, .60, .28], 7); solid(px + .95, pz - 1.15, .16); } } }
+    if (o.type === 'crypt') for (let x = o.x + 1; x < o.x + o.w - 1; x += 2) for (let z = o.z + 1; z < o.z + o.d - 1; z += 2) { const px = x * C + 1.5, pz = z * C + 1.5; add(pr('tomb'), px, 0, pz, r() < .5 ? 0 : Math.PI); if ((x+z)%4===0) light(px,1.3,pz,.18,[1,.53,.23],4.5); for (const q of [-.8, 0, .8]) solid(px, pz + q, .52); if (r() < .6) { if (d2() < .5) { add(pr('candles'), px + .9, 0, pz - 1.1); light(px + .9, .5, pz - 1.1, .16, [1, .55, .22], 5); } else { add(pr('stand'), px + .95, 0, pz - 1.15, d2() * 6); light(px + .95, 1.6, pz - 1.15, .34, [1, .60, .28], 7); solid(px + .95, pz - 1.15, .16); } } }
     if (o.type === 'shrine') { add(pr('altar'), X, 0, Z); for (const q of [-.8, 0, .8]) solid(X + q, Z, .6); light(X, 1.7, Z, .65, [.45, .7, 1], 10); o.altar = { x: X, z: Z }; }
     if (o.type === 'library') { let k = 0; for (const e of w.slice()) { if (k++ > 6) break; add(proto(P.shelf(r)), ...(([a, b]) => [a, 0, b])(near(e, .28)), Math.atan2(e[2], e[3])); for (const s of [-.45, .45]) solid(...near(e, .28, s), .34); w.splice(w.indexOf(e), 1); } }
     if (o.type === 'treasure' || (o.type === 'boss')) { if (o.type === 'treasure') chests.push({ x: X, z: Z, ry: r() * 6 }), solid(X, Z, .45); add(pr('candles'), X + .9, 0, Z + .5); }
@@ -257,6 +301,27 @@ export function generate(seed, depth, planOnly = false) {
       const e=memorialWalls.splice(Math.floor(drng()*memorialWalls.length),1)[0];
       const y=Math.min(o.h-.65,1.78+drng()*.23);
       if(y>1.1) add(pr('memorial',(depth-1)%3),e[0]+e[2]*.012,y,e[1]+e[3]*.012,Math.atan2(e[2],e[3]));
+    }
+    // Art direction uses its own seeded stream and unused wall bays, never adding collisions.
+    const storyWalls = memorialWalls.filter(e => plain(...near(e,.35),.12));
+    const nStory = Math.min(storyWalls.length, o.type === 'boss' ? 4 : Math.max(1,Math.floor((o.w+o.d)/5)));
+    for(let i=0;i<nStory;i++){
+      const e=storyWalls.splice(Math.floor(drng()*storyWalls.length),1)[0], a=Math.atan2(e[2],e[3]), q=near(e,.025), base=fy(...near(e,.35));
+      if(o.type==='boss'){
+        add(pr('wardenPanel'),q[0],Math.min(o.h-1.65,3.0),q[1],a);
+        const t=near(e,1.0);light(t[0],2.7,t[1],.26,[1,.40,.15],6);
+      }else if(o.type==='crypt'){
+        // Reliquary candles mounted high on a narrow shelf, away from walkable space.
+        add(pr('candles',4,.0,.25,.075),q[0]+e[2]*.13,1.20+base,q[1]+e[3]*.13,a);
+        add(pr('memorial',1),q[0],2.10+base,q[1],a,.78);
+        const shelf=proto([{m:'trim',g:at(bev(.68,.105,.30,.02),0,0,.14)}]);add(shelf,q[0],1.16+base,q[1],a);
+        const t=near(e,.48);light(t[0],1.46+base,t[1],.10,[1,.56,.26],4);
+      }else if(th.look===1 && base===0){
+        add(pr('floodOutlet'),q[0],0,q[1],a);
+        const t=near(e,.24,(drng()-.5)*.5);drips.push({x:t[0],z:t[1],y:Math.min(o.h-.55,3.25+drng()*.65),floor:0,period:1.8+drng()*2.7,phase:drng()*4});
+      }else if(th.look===2 && o.h>3.8){
+        add(pr('prisonIron'),q[0],2.72+base,q[1],a);
+      }
     }
     const nb = { store: 11, start: 3, exit: 3, boss: 0 }[o.type] ?? 5; for (let i = 0; i < nb && w.length; i++) { const e = w[i % w.length], k = r() < .42 ? 'barrel' : r() < .5 ? 'crate' : 'urn', p = near(e, .55 + r() * .25, (r() - .5) * 1.7); if (plain(p[0], p[1], .5) && breakables.concat(solids).every(b => Math.hypot(b.x - p[0], b.z - p[1]) > .8)) { const b = { x: p[0], z: p[1], k, r: .38, ry: r() * 6, s: .9 + r() * .2, alive: true }; breakables.push(b); } }
     for (let i = 0; i < 2 + o.w * o.d / 14; i++) { const px = (o.x + .3 + r() * (o.w - .6)) * C, pz = (o.z + .3 + r() * (o.d - .6)) * C; if (plain(px, pz) && solids.every(s => Math.hypot(s.x - px, s.z - pz) > s.r + .5)) add(r() < .55 ? proto(P.rubble(r)) : pr('bones'), px, 0, pz, r() * 6, .8 + r() * .3); }
@@ -275,12 +340,12 @@ export function generate(seed, depth, planOnly = false) {
   // drawn first, depth only, so the expensive stone shader never runs on a wall that another wall hides
   for (const c of chunks.values()) { c.g = new THREE.Group(); group.add(c.g); const cp = new V3((c.cx + .5) * CH * C, 0, (c.cz + .5) * CH * C); c.pos = cp;
     const cast = [[], []]; for (const k in c.b) { const q = c.b[k], l = q.g; if (q.p.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(q.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(q.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(q.u, 2)); l.push(g); }
-      const g = l.length > 1 ? mergeGeometries(l) : l[0]; g.computeBoundingSphere(); if (!['floor', 'cobble', 'ceil', 'rib', 'banner', 'cflame', 'sigil', 'web', 'fungus', 'water', 'sky', 'beam', 'hole'].includes(k)) cast[mats[k].side === THREE.DoubleSide ? 1 : 0].push(g); const m = new THREE.Mesh(g, mats[k]); m.receiveShadow = !['cflame', 'sky', 'beam', 'hole'].includes(k); m.matrixAutoUpdate = false; c.g.add(m); l.forEach(x => x !== g && x.dispose()); }
+      const g = l.length > 1 ? mergeGeometries(l) : l[0]; g.computeBoundingSphere(); if (!['floor', 'cobble', 'ceil', 'rib', 'banner', 'cflame', 'sigil', 'seal', 'sealDark', 'web', 'fungus', 'water', 'sky', 'beam', 'hole'].includes(k)) cast[mats[k].side === THREE.DoubleSide ? 1 : 0].push(g); const m = new THREE.Mesh(g, mats[k]); m.receiveShadow = !['cflame', 'sky', 'beam', 'hole'].includes(k); m.matrixAutoUpdate = false; c.g.add(m); l.forEach(x => x !== g && x.dispose()); }
     cast.forEach((l, i) => { if (!l.length) return; const m = new THREE.Mesh(solid3(l), SHELL[i]); m.castShadow = true; m.matrixAutoUpdate = false; m.renderOrder = -10; c.g.add(m); });
     for (const m of c.g.children) for (const n in m.geometry.attributes) m.geometry.attributes[n].onUpload(freed); }
   const bmesh = {}; for (const b of breakables) { (bmesh[b.k] ||= []).push(b); } const insts = [];
   for (const k in bmesh) { const l = bmesh[k]; for (const { m, g } of pr(k)) { const im = new THREE.InstancedMesh(g, mats[m], l.length); im.castShadow = im.receiveShadow = true; im.userData.l = l; insts.push(im); l.forEach((b, i) => { b.m = new M4().compose(new V3(b.x, 0, b.z), new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), b.ry), new V3(b.s, b.s, b.s)); im.setMatrixAt(i, b.m); }); im.computeBoundingSphere(); group.add(im); } }
-  const W = { seed, depth, th, boss, H, room, rooms, start, exit, exitPos, open, id, flow, mats, group, chunks, solids, lights, flames, breakables, chests, spawns, tall, chains: hung, skies: vaults.skies, insts, F, isOpen, shut, secrets: hid, fy: (x, z) => F.at(x, z) };
+  const W = { seed, depth, th, boss, H, room, rooms, start, exit, exitPos, open, id, flow, mats, group, chunks, solids, lights, flames, breakables, chests, spawns, tall, drips, chains: hung, skies: vaults.skies, insts, F, isOpen, shut, secrets: hid, fy: (x, z) => F.at(x, z) };
   const bk = new Map(); for (const s of solids) { for (let z = (s.z - 1.2) / C | 0; z <= ((s.z + 1.2) / C | 0); z++) for (let x = (s.x - 1.2) / C | 0; x <= ((s.x + 1.2) / C | 0); x++) { const k = id(x, z); bk.has(k) ? bk.get(k).push(s) : bk.set(k, [s]); } } W.bk = bk;
   bake(W); W.traps = new Traps(W, F, kit); return W;
 }

@@ -17,7 +17,7 @@ const FH = /* glsl */`varying vec2 vT; varying vec3 vWP;
 #ifdef ENEMY_FINISH
  varying vec3 vEnemyRest; uniform float uEnemySeed;
 #endif
-uniform sampler2D uA,uB,uL0,uL1,uL2,uGD; uniform float uLB,uGI,uTime,uWet,uPom,uDepth,uRust; uniform vec3 uWall; uniform float uDet,uPsh; uniform sampler2D uDA,uDB,uC; uniform float uFlip; float gMet=0.; uniform vec4 uT1,uT2,uT3; vec2 gDx,gDy,gDet=vec2(0);
+uniform sampler2D uA,uB,uL0,uL1,uL2,uGD; uniform float uLB,uGI,uTime,uWet,uPom,uDepth,uRust; uniform vec3 uWall; uniform float uDet,uPsh; uniform sampler2D uDA,uDB,uC; uniform float uFlip,uThemeLook; float gMet=0.; uniform vec4 uT1,uT2,uT3; vec2 gDx,gDy,gDet=vec2(0);
 float hs(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float ns(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+1.),f.x),f.y);}
 uniform sampler2D uNz; float nt(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return textureLod(uNz,(i+f+.5)/256.,0.).r;} // the same blotches as ns, from a small texture
@@ -80,6 +80,19 @@ const SURF = /* glsl */`
   float runoff=nt(vec2(al*1.9,vWP.y*.16+3.))*.72+nt(vec2(al*6.5,vWP.y*.5))*.28;
   float dr=smoothstep(.53,.77,runoff)*wl*uWet*smoothstep(-.3,1.4,vWP.y);
   alb*=1.-.57*dr; gB.b=mix(gB.b,.31,dr*.82);
+  // Distinct floor identities: wet algae and old flood tide lines, soot-blackened prison stone, ash at the throne.
+  if(uThemeLook>.5 && uThemeLook<1.5){
+   float tide=1.-smoothstep(.035,.18,abs(vWP.y-.63-nt(vWP.xz*.38)*.21));
+   float algae=smoothstep(.36,.72,nt(vWP.xz*2.1+vWP.y*.3))*wl*(1.-smoothstep(.12,1.52,vWP.y));
+   alb=mix(alb,alb*vec3(.58,.84,.59),algae*.66); alb=mix(alb,alb*vec3(1.27,1.30,1.08),tide*wl*.38);
+   gB.b=mix(gB.b,.25,algae*.63);
+  }else if(uThemeLook>1.5 && uThemeLook<2.5){
+   float stain=smoothstep(.39,.80,runoff+jo*.11)*wl;
+   alb*=mix(vec3(1.),vec3(.69,.70,.75),stain*.55);gB.b=mix(gB.b,.78,stain*.30);
+  }else if(uThemeLook>2.5){
+   float ash=smoothstep(.35,.77,nt(vWP.xz*.69+vWP.y*.27))*mix(.70,1.,wl);
+   alb*=mix(vec3(1.),vec3(.57,.47,.40),ash*.55);gB.b=mix(gB.b,.85,ash*.4);
+  }
   // Pale mineral residue appears where a damp streak meets dry stone, not across its wet core.
   float salt=smoothstep(.45,.58,runoff)*(1.-smoothstep(.60,.72,runoff))*wl*min(1.,uWet*1.4)*mix(.35,1.,jo);
   alb=mix(alb,alb*vec3(1.34,1.29,1.16)+vec3(.018,.016,.012),salt*.52);
@@ -101,11 +114,13 @@ const SURF = /* glsl */`
   #endif
  #endif
  #ifdef WET
-  float pw=smoothstep(.5,.72,nt(vWP.xz*.42+3.)*.75+nt(vWP.xz*1.7)*.25)*uWet; gWater=smoothstep(-.06,.1,pw*1.05-gA.a*.9-.0)*step(.01,pw);
+  float wetField=nt(vWP.xz*.42+3.)*.75+nt(vWP.xz*1.7)*.25;
+  float flooded=step(.5,uThemeLook)*(1.-step(1.5,uThemeLook));
+  float pw=clamp(smoothstep(.5-flooded*.10,.72,wetField)*uWet,0.,1.); gWater=smoothstep(-.06,.1,pw*1.05-gA.a*.9-.0)*step(.01,pw);
   // Preserve stone texture beneath the water film; exposed wet stone has softer reflections.
   alb*=mix(1.,.49,max(gWater,pw*.72)); gB.b=mix(gB.b,.26,max(pw*.95,uWet*.25)*(1.-gWater));
   #ifdef WATER
-   gWater=.94; alb=vec3(.020,.026,.018)+.02*smoothstep(.55,.8,ns(vWP.xz*1.3+uTime*.05));
+   gWater=.94; vec3 waterColor=mix(vec3(.020,.026,.018),vec3(.012,.038,.031),flooded); alb=waterColor+.02*smoothstep(.55,.8,ns(vWP.xz*1.3+uTime*.05));
   #endif
  #endif
  #ifdef ENEMY_FINISH
@@ -213,6 +228,7 @@ export function surf(tex, o = {}) {
   if (o.enemyFinish) { d.ENEMY_FINISH = 1; d[o.enemyFinish] = 1; }
   const x = EXT[tex]; if (x) d.EXT = 1;
   const own = { uA:{value:x ? x.c : TEX[tex].a}, uB:{value:x ? x.n : TEX[tex].b}, uC:{value:x?.r}, uFlip:{value:x?.flip ?? 1}, uTile:{value:x ? 1 : TILE[tex] ?? 1}, uDepth:{value:o.plain || o.pom || 0}, uRust:{value:o.metal && !o.clean && !o.plain ? 1 : 0} };
+  if (o.world) own.uThemeLook = { value: o.themeLook || 0 };
   if (o.enemyFinish) own.uEnemySeed = { value: o.enemySeed ?? 0 };
   if (['wall', 'floor', 'cobble', 'carved', 'vault', 'drum'].includes(tex) && !o.vm) { d.DET = 1; own.uDA = { value: TEX.carved.a }; own.uDB = { value: TEX.carved.b }; } // grain of raw stone up close
   if (o.skin) Object.assign(own, o.skin); if (o.body) Object.assign(own, o.body);
@@ -238,7 +254,7 @@ export function surf(tex, o = {}) {
         #endif`)
       .replace('#include <normal_fragment_maps>', `vec3 tn=vec3((gB.xy*2.-1.),0.); tn.xy+=gDet; tn.xy*=1.-gWater;
         #ifdef WATER
-         { vec2 q=vWP.xz*3.1; float t=uTime*.8; tn.xy=.055*vec2(ns(q+vec2(t,0.))-ns(q.yx*1.3-vec2(0.,t)),ns(q*1.2+vec2(3.,-t))-ns(q.yx+vec2(t*.7,9.))); }
+         { vec2 q=vWP.xz*3.1; float t=uTime*.8; tn.xy=.055*vec2(ns(q+vec2(t,0.))-ns(q.yx*1.3-vec2(0.,t)),ns(q*1.2+vec2(3.,-t))-ns(q.yx+vec2(t*.7,9.))); float river=step(.5,uThemeLook)*(1.-step(1.5,uThemeLook)); tn.xy+=river*.009*vec2(sin(q.x*2.1+q.y*.9-t*2.),sin(q.y*2.3-q.x*.7+t*1.7)); }
         #endif
         tn.z=sqrt(max(.04,1.-dot(tn.xy,tn.xy))); normal=normalize(gTB*tn);`)
       .replace('#include <lights_fragment_begin>', BEGIN + LIGHT)
