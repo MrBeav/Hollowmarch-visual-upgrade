@@ -104,6 +104,28 @@ const SURF = /* glsl */`
  #ifdef CLEAN
   { float l=dot(alb,vec3(.33)); alb=vec3(mix(.55,.92,clamp(l*1.8,0.,1.))); gB.b=mix(.13,.36,gB.b); gB.xy=mix(vec2(.5),gB.xy,.55); gB.a=mix(1.,gB.a,.5); }
  #endif
+ #ifdef BLADE_DETAIL
+  // Directional grinding marks and subtle blade-length scuffs. Derivative fade
+  // removes sub-pixel scratches instead of letting them shimmer in motion.
+  { vec2 brushUV=vec2(vT.x*640.,vT.y*7.);
+    float aa=1.-smoothstep(.35,1.25,fwidth(brushUV.x));
+    float brush=(nt(brushUV)-.5)*aa;
+    vec2 grindUV=vec2(vT.x*23.,vT.y*280.);
+    float ga=1.-smoothstep(.35,1.25,fwidth(grindUV.y));
+    float grind=(nt(grindUV+13.)-.5)*ga;
+    alb*=clamp(1.+brush*.18+grind*.07,.84,1.16);
+    gB.b=clamp(gB.b+brush*.15+grind*.10,.075,1.);
+    gDet+=vec2(brush*.035,grind*.018);
+  }
+ #endif
+ #ifdef GRIP_DETAIL
+  { vec2 lu=vT*vec2(83.,95.);
+    float fadeLeather=1.-smoothstep(.5,1.5,max(fwidth(lu.x),fwidth(lu.y)));
+    float grainLeather=(nt(lu)-.5)*fadeLeather;
+    alb*=1.+grainLeather*.18;
+    gB.b=clamp(gB.b+grainLeather*.16,.25,1.);
+  }
+ #endif
  #ifdef PLAIN
   alb=vec3(1.); gB=vec4(.5,.5,uDepth,1.);
  #endif

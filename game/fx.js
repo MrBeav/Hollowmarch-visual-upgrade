@@ -4,8 +4,25 @@ import { U } from './materials.js';
 const NS = `float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}float n(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}float fb(vec2 p){return n(p)*.5+n(p*2.1+3.)*.3+n(p*4.3+7.)*.2;}`;
 export class Flames {
   constructor(max = 140) { const q = new THREE.PlaneGeometry(1, 1), g = this.g = new THREE.InstancedBufferGeometry(); g.index = q.index; g.attributes.position = q.attributes.position; g.attributes.uv = q.attributes.uv; this.a = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4); g.setAttribute('f', this.a); this.uc = { value: new THREE.Color(1, .5, .2) };
-    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: U.uTime, c: this.uc }, vertexShader: `attribute vec4 f;varying vec2 v;varying float s;void main(){v=uv;s=f.x*3.1+f.z*7.7;vec4 m=viewMatrix*vec4(f.xyz,1.);vec3 up=normalize((viewMatrix*vec4(0,1,0,0)).xyz);vec3 r=normalize(cross(up,-m.xyz));m.xyz+=(r*position.x*.42+up*(position.y+.36)*.72)*f.w;gl_Position=projectionMatrix*m;}`,
-      fragmentShader: `uniform float uTime;uniform vec3 c;varying vec2 v;varying float s;${NS}void main(){vec2 p=v-vec2(.5,.0);float t=uTime*1.7+s;p.x+=(fb(vec2(p.x*3.+s,p.y*2.6-t*1.5))-.5)*.55*p.y;float w=.24*pow(max(0.,1.-p.y),.6)*smoothstep(-.02,.2,p.y);float d=1.-abs(p.x)/max(w,.001);float e=fb(vec2(p.x*7.+s,p.y*4.-t*2.7));float k=clamp(d,0.,1.)*smoothstep(p.y*.85-.15,p.y*.85+.32,e+.18);float hot=pow(k,1.6);vec3 o=c*c*k*5.+mix(c,vec3(1.,.82,.5),.55)*hot*15.;o+=vec3(.1,.2,.9)*smoothstep(.16,.02,p.y)*k*.8;gl_FragColor=vec4(o,1.);}` })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 5; }
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: U.uTime, c: this.uc }, vertexShader: `attribute vec4 f;varying vec2 v;varying float s;void main(){v=uv;s=f.x*3.1+f.z*7.7;vec4 m=viewMatrix*vec4(f.xyz,1.);vec3 up=normalize((viewMatrix*vec4(0,1,0,0)).xyz);vec3 side=cross(up,-m.xyz);vec3 r=dot(side,side)>.00001?normalize(side):vec3(1.,0.,0.);m.xyz+=(r*position.x*.48+up*(position.y+.36)*.78)*f.w;gl_Position=projectionMatrix*m;}`,
+      fragmentShader: `uniform float uTime;uniform vec3 c;varying vec2 v;varying float s;${NS}void main(){vec2 p=v-vec2(.5,0.);float t=uTime*1.7+s;
+      // Rising turbulent ribbons split and rejoin as the flame stretches upward.
+      float y=p.y,breath=.94+.10*sin(t*2.3)+.06*sin(t*4.9);
+      float bend=(fb(vec2(s+y*2.8,y*2.2-t*1.45))-.5)*.57*y;
+      float width=.255*pow(max(0.,1.-y),.75)*smoothstep(-.04,.17,y)*breath;
+      float e=fb(vec2((p.x+bend)*7.+s,y*4.7-t*2.8));
+      float d=1.-abs(p.x+bend)/max(width,.001);
+      float split=sin(y*12.-t*3.4+s)*.105*y;
+      float tongue1=1.-abs(p.x+bend+split)/max(width*.48,.001);
+      float tongue2=1.-abs(p.x+bend-split*.75+.05*y)/max(width*.40,.001);
+      float body=smoothstep(0.,.73,d)*smoothstep(y*.75-.20,y*.75+.28,e+.13);
+      float tips=max(smoothstep(0.,.85,tongue1),smoothstep(0.,.85,tongue2))*smoothstep(.30,.60,y);
+      float outer=clamp(max(body,tips*.69)*(1.-smoothstep(.83,1.,y)),0.,1.);
+      float core=pow(clamp(body,0.,1.),1.8)*(1.-smoothstep(.36,.88,y));
+      vec3 mantle=c*c*outer*(3.8+2.0*e);
+      vec3 hot=mix(c,vec3(1.,.87,.62),.58)*core*15.5;
+      vec3 blue=vec3(.10,.22,.75)*body*(1.-smoothstep(.035,.15,y))*.65;
+      gl_FragColor=vec4(mantle+hot+blue,1.);}` })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 5; }
   set(list, color) { list.forEach((f, i) => this.a.setXYZW(i, ...f)); this.g.instanceCount = list.length; this.a.needsUpdate = true; this.uc.value.setRGB(...color); }
 }
 export class Dust { constructor(n = 900) { const p = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) p[i] = Math.random(); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); this.mesh = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: U.uTime, uL0: U.uL0, uL2: U.uL2, uGI: U.uGI, uPL: { value: new THREE.Vector3() }, uH: { value: 900 }, uE: { value: 0 } }, vertexShader: `uniform float uTime,uGI,uH,uE;uniform sampler2D uL0,uL2;uniform vec3 uPL;varying vec3 c;void main(){vec3 b=vec3(14.,4.5,14.);vec3 q=position*b+vec3(sin(uTime*.21+position.y*40.)*.5+uTime*.05,-uTime*.06+uE*uTime*.6,cos(uTime*.17+position.x*50.)*.5);q=mod(q-cameraPosition+b*.5,b)-b*.5+cameraPosition;vec3 w=q-uPL;c=texture2D(uL0,q.xz*uGI).rgb*.05+texture2D(uL2,q.xz*uGI).rgb*.1+vec3(1.,.5,.2)*.5/(dot(w,w)+.6);vec4 m=viewMatrix*vec4(q,1.);float d=-m.z;c*=smoothstep(.3,1.2,d)*smoothstep(7.,4.,d)*(.4+position.z);c+=uE*vec3(6.,1.4,.2)*step(.82,position.x)*smoothstep(7.,4.,d);gl_Position=projectionMatrix*m;gl_PointSize=clamp(uH*.0085/d,1.,7.);}`, fragmentShader: `varying vec3 c;void main(){float r=length(gl_PointCoord-.5);gl_FragColor=vec4(c*smoothstep(.5,.1,r),1.);}` })); this.mesh.frustumCulled = false; } }

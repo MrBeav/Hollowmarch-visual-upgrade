@@ -34,7 +34,24 @@ const lathe = (p, n = 28) => new THREE.LatheGeometry(p.map(q => new THREE.Vector
 function bar(path, r, n = 26, seg = 8) { const c = new THREE.CatmullRomCurve3(path.map(p => new V3(...p))), g = new THREE.TubeGeometry(c, n, 1, seg), P = g.attributes.position, v = new V3(), q = new V3(); for (let i = 0; i <= n; i++) { c.getPointAt(i / n, q); const [a, b] = r(i / n); for (let j = 0; j <= seg; j++) { const k = i * (seg + 1) + j; v.fromBufferAttribute(P, k).sub(q); v.multiplyScalar(a); v.z *= b / a; P.setXYZ(k, q.x + v.x, q.y + v.y, q.z + v.z); } }
   const caps = [0, 1].map(e => { c.getPointAt(e, q); const [a, b] = r(e); return at(new THREE.SphereGeometry(1, 10, 8), q.x, q.y, q.z, 0, 0, 0, new V3(a * .98, a * .98, b * .98)); }); return mergeGeometries([g, ...caps].map(flatN)); }
 const flatN = g => { g = g.index ? g.toNonIndexed() : g; return g; };
-function grip(len, r = .0128, turns = 15) { const g = new THREE.CylinderGeometry(1, 1, len, 28, 90), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), a = Math.atan2(z, x), k = y / len + .5; let q = r * (1 + .09 * Math.sin(k * Math.PI)) + .0011 * Math.abs(Math.sin((k * turns + a / 6.283) * Math.PI)); const l = Math.hypot(x, z) || 1; if (l > .01) { P.setX(i, x / l * q * 1.1 * Math.min(1, l)); P.setZ(i, z / l * q * .9 * Math.min(1, l)); } } g.computeVertexNormals(); return g; }
+function grip(len, r = .0128, turns = 15) {
+  // A real overlapping spiral of leather, with a narrow recessed seam in each turn.
+  const g = new THREE.CylinderGeometry(1,1,len,40,Math.max(112,turns*12)),P=g.attributes.position;
+  for(let i=0;i<P.count;i++){
+    const x=P.getX(i),y=P.getY(i),z=P.getZ(i),a=Math.atan2(z,x),k=y/len+.5;
+    const turn=k*turns+a/(2*Math.PI), seam=turn-Math.floor(turn);
+    const overlap=ss(0,.11,seam)*(1-ss(.77,1,seam));
+    const worn=.00016*Math.sin(a*9+turn*2.7)*Math.sin(a*4-turn*5.3);
+    const q=r*(1+.09*Math.sin(k*Math.PI))+.0010*overlap+worn;
+    const l=Math.hypot(x,z)||1;
+    if(l>.01){P.setX(i,x/l*q*1.1*Math.min(1,l));P.setZ(i,z/l*q*.9*Math.min(1,l));}
+  }
+  g.computeVertexNormals();
+  // The cylinder's unwrap preserves leather grain round the grip instead of
+  // projecting it independently over each triangle.
+  g.userData.raw=true;
+  return g;
+}
 const wire = (len, r, turns, w = .0007) => { const p = []; for (let i = 0; i <= turns * 14; i++) { const k = i / (turns * 14), a = k * turns * 6.283; p.push(new V3(Math.cos(a) * r * 1.12, (k - .5) * len, Math.sin(a) * r * .92)); } return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p), turns * 16, w, 5); };
 // small angular marks cut down the fuller
 function runes(y0, y1, x, z, n, seed) { const o = []; for (let i = 0; i < n; i++) { const y = y0 + (y1 - y0) * (i + .5) / n, h = (y1 - y0) / n * .62, r = k => { const s = Math.sin(i * 91.7 + k * 47.3 + seed) * 9999; return s - Math.floor(s); }; for (const s of [1, -1]) { const ln = (ax, ay, bx, by) => { const l = Math.hypot(bx - ax, by - ay); o.push(at(new THREE.BoxGeometry(.0014, l, .0005), x + (ax + bx) / 2 * s, y + (ay + by) / 2, z * s, 0, 0, -Math.atan2((bx - ax) * s, by - ay))); }; ln(0, -h / 2, 0, h / 2); const w = .0056; ln(0, h * (.5 - r(1) * .3), w, h * (.2 - r(1) * .3)); if (r(2) > .35) ln(0, -h * (.1 + r(2) * .2), w * (r(3) > .5 ? 1 : -1), h * (.12 - r(3) * .3)); if (r(4) > .55) ln(-w * .8, h * .3, 0, h * .05); } } return mergeGeometries(o.map(flatN)); }
@@ -55,6 +72,17 @@ export function swordGeo(shape, make, seed = 1) { const o = [], a = (m, g) => { 
   if (shape === 4) { const L = .93, y0 = gy + .010; put(blade({ L, y0, w: t => .054 - .024 * t, th: .0062, tip: .13, ful: .0017, nicks: nk, seed })); tip = y0 + L; if (make === 1 || make === 4) a('rune', runes(y0 + .09, y0 + .5, 0, .0018, 13, seed));
     a('guard', bar([[-.118, gy + .026, 0], [-.07, gy + .004, 0], [0, gy, 0], [.07, gy + .004, 0], [.118, gy + .026, 0]], t => { const e = Math.abs(t - .5) * 2; return [.0066 + .001 * e, .0078 - .001 * e]; }, 34)); for (const s of [1, -1]) { a('trim', at(new THREE.SphereGeometry(.0105, 16, 12), s * .119, gy + .027, 0)); a('guard', at(new THREE.TorusGeometry(.021, .0034, 10, 30, 3.1416), 0, gy - .002, s * .004, 1.571, 0, 0)); } a('guard', at(new THREE.BoxGeometry(.04, .024, .02), 0, gy, 0)); a('grip', at(grip(.17, .0130, 21), 0, -.036, 0)); a('trim', oval(at(new THREE.TorusGeometry(.0148, .0026, 8, 28), 0, -.04, 0, 1.571))); if (rich || make === 1) a('wire', at(wire(.075, .0147, 8), 0, .004, 0));
     a('pommel', oval(at(lathe([[0, .030], [.0105, .030], [.012, .022], [.0165, .006], [.0195, -.006], [.0185, -.014], [.012, -.020], [.006, -.022], [.005, -.027], [0, -.028]], 30), 0, -.148, 0))); a('gem', at(new THREE.SphereGeometry(.0068, 14, 10), 0, -.153, .0155)); a('gem', at(new THREE.SphereGeometry(.0068, 14, 10), 0, -.153, -.0155)); }
+  // Small forged collars and peened rivets make the guard-to-blade connection
+  // read as assembled metalwork. Keep the scanned estoc untouched.
+  if(shape!==3){
+    const widths=[.034,.040,.044,0,.036], cw=widths[shape];
+    const top=shape===2?gy+.019:gy+.010;
+    for(const side of [-1,1]){
+      a('trim',at(new THREE.BoxGeometry(cw,.0035,.0015),0,top,side*.0105));
+      for(const x of [-cw*.29,cw*.29])
+        a('guard',at(new THREE.SphereGeometry(.0027,12,8),x,top-.004,side*.0107,0,0,0,new V3(1,1,.43)));
+    }
+  }
   if (make === 2 && shape !== 3) { for (const s of [1, -1]) a('cloth', ribbon(s, gy)); a('seal', at(lathe([[0, .003], [.008, .003], [.0105, .001], [.011, -.001], [0, -.002]], 18), .012, gy - .008, .012, 1.571)); }
   return { parts: o, tip, base: gy + .02, grip: shape === 3 ? .0165 : .0135 }; }
 function ribbon(s, gy) { const N = 18, P = [], T = [], pt = (i, k) => { const t = i / N; return [.018 + .012 * Math.sin(t * 5 + s) + s * .004 + k * .011 * (1 - .2 * t), gy - .01 - t * (.15 + s * .03), .013 + .01 * Math.sin(t * 7 + s * 2) + t * .012 + k * .004 * Math.sin(t * 9)]; }; for (let i = 0; i < N; i++) for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) { P.push(...pt(i + b, a)); T.push(a * .1, (i + b) * .06); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2)); g.computeVertexNormals(); g.userData.raw = true; return g; }
@@ -67,6 +95,10 @@ function mats(make, vm) { const key = make + (vm ? 'v' : ''); if (cache[key]) re
     { blade: pol(0xd8d4cc, D), fuller: pol(0xffc05a, D), edge: pol(0xffffff, D), guard: pol(0xe0a040), pommel: pol(0xe0a040), trim: pol(0xffc860), grip: lea(0x8a3a26), wire: pol(0xffc860), gem: gem(0x06103a, 0x1838c0, .35), rune: pol(0xffc860), scan: sc(0xffdca0), cloth: surf('linen', { color: 0xa02418, ...o, ...D }), seal: surf('steel', { plain: .32, color: 0x8a0c0a, ...o }) },
     { blade: surf('carved', { color: 0x4a403c, ...o, ...D }), fuller: surf('carved', { color: 0x181210, glow: 0xff5a10, glowI: 1.5, ...o, ...D }), edge: st(0x8a6a58, { ...D, glow: 0xff3a08, glowI: .03, soft: 1 }), guard: st(0x3a3434), pommel: st(0x3a3434), trim: surf('corroded', o), grip: lea(0x2a2220), wire: st(0xc06a30), gem: gem(0x401004, 0xff4a08, 1.6), rune: glow(3, .7, .1), scan: sc(0x5c4a44) },
     { blade: pol(0xf2f2f4, D), fuller: pol(0xffc24a, D), edge: pol(0xffffff, D), guard: pol(0xffb93c), pommel: pol(0xffb93c), trim: pol(0xffe09a), grip: lea(0x2c3a7a), wire: pol(0xffd070), gem: gem(0x7a0412, 0xb0061c, .14), rune: pol(0x2a2622), scan: sc(0xffe6b8) }];
+  // Only weapon materials opt into the directional steel and leather microfinish.
+  // Leave the scanned estoc's supplied maps and glowing cinder fuller intact.
+  for(const k of ['blade','edge','fuller'])if(make!==3||k==='edge')M[make][k].defines.BLADE_DETAIL=1;
+  M[make].grip.defines.GRIP_DETAIL=1;
   return cache[key] = M[make]; }
 export function parse(name) { let s = SHAPES.findIndex(n => name.endsWith(n)), m = MAKES.findIndex(n => name.startsWith(n)); return [s < 0 ? 0 : s, m < 0 ? 0 : m]; }
 const forged = {}; // each sword is built once and shared by every copy of it
