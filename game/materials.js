@@ -2,18 +2,24 @@
 // and light read from a baked grid, so a hundred torches cost the same as one.
 import * as THREE from 'three';
 const speck = () => { const d = new Uint8Array(65536); let s = 77; for (let i = 0; i < d.length; i++) { s = Math.imul(s ^ s >>> 15, s | 1); s ^= s + Math.imul(s ^ s >>> 7, s | 61); d[i] = Math.imul(s ^ i * 2654435761, 1597334677) >>> 24; } const t = new THREE.DataTexture(d, 256, 256, THREE.RedFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; return t; };
-export const U = { uNz:{value:speck()}, uL0:{value:null}, uL1:{value:null}, uL2:{value:null}, uGD:{value:null}, uLB:{value:1}, uGI:{value:1}, uTime:{value:0}, uWall:{value:new THREE.Color(1,1,1)}, uWet:{value:.5}, uPom:{value:1}, uDet:{value:0}, uPsh:{value:0}, uT1:{value:new THREE.Vector4()}, uT2:{value:new THREE.Vector4()}, uT3:{value:new THREE.Vector4()} };
+export const U = { uDraft:{value:new THREE.Vector4(0,0,0,-100)}, uNz:{value:speck()}, uL0:{value:null}, uL1:{value:null}, uL2:{value:null}, uGD:{value:null}, uLB:{value:1}, uGI:{value:1}, uTime:{value:0}, uWall:{value:new THREE.Color(1,1,1)}, uWet:{value:.5}, uPom:{value:1}, uDet:{value:0}, uPsh:{value:0}, uT1:{value:new THREE.Vector4()}, uT2:{value:new THREE.Vector4()}, uT3:{value:new THREE.Vector4()} };
 export const EXT = {}; // scanned materials and gear, filled in by assets.js
 export let TEX = null; const live = new Set(); // swap textures under every material without rebuilding them
 export const setTex = t => { const old = TEX; TEX = t; for (const m of live) { m.own.uA.value = t[m.tex].a; m.own.uB.value = t[m.tex].b; if (m.own.uDA) { m.own.uDA.value = t.carved.a; m.own.uDB.value = t.carved.b; } } if (old) for (const k in old) old[k].rt.dispose(); };
 // how many times each scan repeats per unit of texture space (three metres on walls and floors, one on carved pieces)
 export const TILE = { wall: 1.2, floor: 1, cobble: 1.25, vault: 1.5, drum: 1.35, carved: .5, wood: .6 };
 const VH = `varying vec2 vT; varying vec3 vWP; uniform float uTile;
+#ifdef BANNER_MOTION
+ uniform float uTime; uniform vec4 uDraft; varying vec3 vBannerRest;
+#endif
 #ifdef ENEMY_FINISH
  varying vec3 vEnemyRest;
 #endif
 `;
 const FH = /* glsl */`varying vec2 vT; varying vec3 vWP;
+#ifdef BANNER_MOTION
+ varying vec3 vBannerRest;
+#endif
 #ifdef ENEMY_FINISH
  varying vec3 vEnemyRest; uniform float uEnemySeed;
 #endif
@@ -33,7 +39,11 @@ vec2 gUv; vec4 gA,gB; float gWater=0.; mat3 gTB; vec4 gAmb;
 const SURF = /* glsl */`
 
  #ifdef TORN
-  { vec2 q=vT; float id=floor(vWP.x*.7)+floor(vWP.z*.7)*7., n1=ns(vec2(q.x*7.+id,q.y*2.6)),n2=ns(q*vec2(34.,22.)+id),n3=ns(vec2(q.x*90.,q.y*7.)+id), e=.03+.24*n1*n1+.05*n2+.05*n3; float ho=ns(q*vec2(5.,8.)+id*3.)+.16*n2; float sd=min(q.x,1.-q.x); if(q.y<e||ho>1.02||sd<.012*n3+.016*n2) discard; }
+  { vec2 q=vT; vec3 tearPos=vWP;
+  #ifdef BANNER_MOTION
+   tearPos=vBannerRest;
+  #endif
+  float id=floor(tearPos.x*.7)+floor(tearPos.z*.7)*7., n1=ns(vec2(q.x*7.+id,q.y*2.6)),n2=ns(q*vec2(34.,22.)+id),n3=ns(vec2(q.x*90.,q.y*7.)+id), e=.03+.24*n1*n1+.05*n2+.05*n3; float ho=ns(q*vec2(5.,8.)+id*3.)+.16*n2; float sd=min(q.x,1.-q.x); if(q.y<e||ho>1.02||sd<.012*n3+.016*n2) discard; }
  #endif
  { vec3 N0=normalize(vNormal)*(gl_FrontFacing?1.:-1.); gTB=cot(N0,-vViewPosition,vT); gUv=vT; vec2 ddx=dFdx(vT)*uLB,ddy=dFdy(vT)*uLB;
  #ifdef POM
@@ -225,6 +235,7 @@ const BEGIN = THREE.ShaderChunk.lights_fragment_begin.replace(/(getPointLightInf
 export function surf(tex, o = {}) {
   const m = new THREE.MeshStandardMaterial({ color: o.color ?? 0xffffff, metalness: o.metal ?? 0, roughness: 1, side: o.side ?? THREE.FrontSide, vertexColors: !!o.vc, envMapIntensity: 1 });
   const d = m.defines; if (o.pom) d.POM = 1; if (o.world) d.WORLD = 1; if (o.wet || o.water) d.WET = 1; if (o.water) d.WATER = 1; if (o.vm) d.VM = 1; if (o.clean) d.CLEAN = 1; if (o.plain) d.PLAIN = 1; if (o.skin) d.SKIN = 1; if (o.torn) d.TORN = 1; if (o.body) d.BODY = 1; if (o.web) { d.WEB = 1; m.transparent = true; m.depthWrite = false; }
+  if (o.bannerMotion) d.BANNER_MOTION = 1;
   if (o.enemyFinish) { d.ENEMY_FINISH = 1; d[o.enemyFinish] = 1; }
   const x = EXT[tex]; if (x) d.EXT = 1;
   const own = { uA:{value:x ? x.c : TEX[tex].a}, uB:{value:x ? x.n : TEX[tex].b}, uC:{value:x?.r}, uFlip:{value:x?.flip ?? 1}, uTile:{value:x ? 1 : TILE[tex] ?? 1}, uDepth:{value:o.plain || o.pom || 0}, uRust:{value:o.metal && !o.clean && !o.plain ? 1 : 0} };
@@ -237,7 +248,18 @@ export function surf(tex, o = {}) {
   const reg = { own, tex }; if (!x) live.add(reg); m.addEventListener('dispose', () => live.delete(reg));
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, U, own);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VH + (o.skin ? 'attribute vec4 aSk; varying vec4 vSk;' : '') + (o.body ? 'varying vec3 vRs;' : '')).replace('#include <project_vertex>', `#include <project_vertex>
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VH + (o.skin ? 'attribute vec4 aSk; varying vec4 vSk;' : '') + (o.body ? 'varying vec3 vRs;' : '')).replace('#include <begin_vertex>', `#include <begin_vertex>
+      #ifdef BANNER_MOTION
+       // uv.y=1 at the fixed rail: motion increases toward the torn hem.
+       vBannerRest=(modelMatrix*vec4(position,1.)).xyz;
+       float clothT=clamp(1.-uv.y,0.,1.);float clothPhase=position.x*.67+position.z*.83;
+       float clothWave=.025+.023*sin(uTime*1.45+clothPhase+clothT*5.+uv.x*3.5)+.014*sin(uTime*2.4-clothT*7.+clothPhase);
+       float age=max(0.,uTime-uDraft.w);
+       float gust=uDraft.z*exp(-age*2.5)*(1.-smoothstep(1.,5.,distance(position.xz,uDraft.xy)))*sin(age*8.-clothT*4.);
+       vec2 outward=normal.xz/max(length(normal.xz),.01);
+       transformed.xz+=outward*clothT*clothT*max(0.,clothWave+gust*.048);
+       transformed.y+=clothT*clothT*.008*sin(uTime*1.8+clothPhase+uv.x*5.);
+      #endif`).replace('#include <project_vertex>', `#include <project_vertex>
       vec4 wp_=vec4(transformed,1.);
       #ifdef USE_INSTANCING
        wp_=instanceMatrix*wp_;

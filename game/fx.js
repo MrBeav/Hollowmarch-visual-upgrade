@@ -25,7 +25,32 @@ export class Flames {
       gl_FragColor=vec4(mantle+hot+blue,1.);}` })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 5; }
   set(list, color) { list.forEach((f, i) => this.a.setXYZW(i, ...f)); this.g.instanceCount = list.length; this.a.needsUpdate = true; this.uc.value.setRGB(...color); }
 }
-export class Dust { constructor(n = 900) { const p = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) p[i] = Math.random(); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); this.mesh = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: U.uTime, uL0: U.uL0, uL2: U.uL2, uGI: U.uGI, uPL: { value: new THREE.Vector3() }, uH: { value: 900 }, uE: { value: 0 } }, vertexShader: `uniform float uTime,uGI,uH,uE;uniform sampler2D uL0,uL2;uniform vec3 uPL;varying vec3 c;void main(){vec3 b=vec3(14.,4.5,14.);vec3 q=position*b+vec3(sin(uTime*.21+position.y*40.)*.5+uTime*.05,-uTime*.06+uE*uTime*.6,cos(uTime*.17+position.x*50.)*.5);q=mod(q-cameraPosition+b*.5,b)-b*.5+cameraPosition;vec3 w=q-uPL;c=texture2D(uL0,q.xz*uGI).rgb*.05+texture2D(uL2,q.xz*uGI).rgb*.1+vec3(1.,.5,.2)*.5/(dot(w,w)+.6);vec4 m=viewMatrix*vec4(q,1.);float d=-m.z;c*=smoothstep(.3,1.2,d)*smoothstep(7.,4.,d)*(.4+position.z);c+=uE*vec3(6.,1.4,.2)*step(.82,position.x)*smoothstep(7.,4.,d);gl_Position=projectionMatrix*m;gl_PointSize=clamp(uH*.0085/d,1.,7.);}`, fragmentShader: `varying vec3 c;void main(){float r=length(gl_PointCoord-.5);gl_FragColor=vec4(c*smoothstep(.5,.1,r),1.);}` })); this.mesh.frustumCulled = false; } }
+export class Dust {
+  constructor(n=900) {
+    const p=new Float32Array(n*3);for(let i=0;i<p.length;i++)p[i]=Math.random();
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(p,3));
+    this.mesh=new THREE.Points(g,new THREE.ShaderMaterial({transparent:true,depthWrite:false,
+      blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneFactor,blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor,
+      uniforms:{uTime:U.uTime,uL0:U.uL0,uL2:U.uL2,uGI:U.uGI,uPL:{value:new THREE.Vector3()},uH:{value:900},uE:{value:0},uMood:{value:0}},
+      vertexShader:`uniform float uTime,uGI,uH,uE,uMood;uniform sampler2D uL0,uL2;uniform vec3 uPL;varying vec3 c;varying float shapeKind,twinkle;
+      void main(){
+       vec3 b=vec3(14.,4.5,14.);float damp=step(.5,uMood)*(1.-step(1.5,uMood));
+       float ember=uE*step(.86,position.x),phase=position.z*67.+position.y*31.;
+       float rise=ember*.56+damp*.035-.055;
+       vec3 q=position*b+vec3(sin(uTime*.21+position.y*40.)*.56+uTime*.045,uTime*rise+sin(uTime*.38+phase)*.15,cos(uTime*.17+position.x*50.)*.56);
+       q=mod(q-cameraPosition+b*.5,b)-b*.5+cameraPosition;
+       vec3 w=q-uPL;c=texture2D(uL0,q.xz*uGI).rgb*.055+texture2D(uL2,q.xz*uGI).rgb*.1+vec3(1.,.55,.30)*.42/(dot(w,w)+.6);
+       c*=mix(vec3(1.),vec3(.72,1.08,.91),damp*.4);
+       vec4 m=viewMatrix*vec4(q,1.);float d=-m.z;
+       float fade=smoothstep(.3,1.2,d)*(1.-smoothstep(4.,7.5,d));twinkle=.78+.22*sin(uTime*(1.3+position.y)+phase);
+       c*=fade*(.35+position.z)*twinkle;
+       c+=ember*vec3(3.8,.9,.13)*fade*(.5+.5*twinkle);
+       shapeKind=ember+step(.5,position.y)*.3;gl_Position=projectionMatrix*m;
+       gl_PointSize=clamp(uH*(.006+.005*position.x+.004*ember)/max(.2,d),1.,9.);
+      }`,fragmentShader:`varying vec3 c;varying float shapeKind,twinkle;void main(){vec2 p=gl_PointCoord-.5;float r=length(p*vec2(1.,mix(1.,1.35,step(.2,shapeKind))));float soft=1.-smoothstep(.08,.5,r);float core=1.-smoothstep(.03,.23,r);gl_FragColor=vec4(c*(soft*.68+core*.32*twinkle),0.);}`}));
+    this.mesh.frustumCulled=false;
+  }
+}
 export class Sparks { constructor(n = 1100) { this.n = n; this.i = 0; this.p = new Float32Array(n * 3); this.c = new Float32Array(n * 4); this.v = new Float32Array(n * 3); this.l = new Float32Array(n * 2); this.gr = new Float32Array(n); const g = new THREE.BufferGeometry(); g.setAttribute('position', this.pa = new THREE.BufferAttribute(this.p, 3)); g.setAttribute('c', this.ca = new THREE.BufferAttribute(this.c, 4)); this.u = { uH: { value: 900 } };
     this.mesh = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: this.u, vertexShader: `attribute vec4 c;uniform float uH;varying vec4 k;void main(){k=c;vec4 m=viewMatrix*vec4(position,1.);gl_Position=projectionMatrix*m;gl_PointSize=clamp(uH*abs(c.w)/max(.2,-m.z),0.,220.);if(c.w==0.)gl_Position=vec4(2.,2.,2.,1.);}`, fragmentShader: `varying vec4 k;void main(){float r=length(gl_PointCoord-.5),a=smoothstep(.5,.0,r);if(k.w<0.)gl_FragColor=vec4(k.rgb*a*.5,a*.34);else gl_FragColor=vec4(k.rgb*a,0.);}` })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 6; }
   add(x, y, z, vx, vy, vz, r, g, b, size, life, grav = 9) { const i = this.i = (this.i + 1) % this.n; this.p.set([x, y, z], i * 3); this.v.set([vx, vy, vz], i * 3); this.c.set([r, g, b, size], i * 4); this.l[i * 2] = this.l[i * 2 + 1] = life; this.gr[i] = grav; }

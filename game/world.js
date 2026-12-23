@@ -209,10 +209,27 @@ import { furniture } from './props.js';
 Object.assign(P, furniture({ at, bev, lathe, skullGeo, longBone, lumpy }), { pillar: h => P.column(h) });
 export { P as PROTO };
 const beamMat = () => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, uniforms: { uTime: U.uTime }, vertexShader: 'varying vec2 v;varying vec3 n,e;void main(){v=uv;vec4 p=modelViewMatrix*vec4(position,1.);e=-p.xyz;n=normalMatrix*normal;gl_Position=projectionMatrix*p;}', fragmentShader: 'uniform float uTime;varying vec2 v;varying vec3 n,e;void main(){float f=abs(dot(normalize(n),normalize(e)));float s=.75+.25*sin(v.x*50.+sin(uTime*.3+v.x*13.)*2.);gl_FragColor=vec4(vec3(.42,.62,1.)*pow(f,2.2)*.11*s*smoothstep(0.,.25,v.y),0.);}' });
+// Individual candles share the same time uniform, but get different phases from their world positions.
+function candleFlame() {
+  const m=glow(9,4.6,1.5);
+  m.onBeforeCompile=s=>{
+    s.uniforms.uTime=U.uTime;
+    s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nuniform float uTime; varying float vCandleFlicker;')
+      .replace('#include <begin_vertex>',`#include <begin_vertex>
+      vec3 wpC=(modelMatrix*vec4(position,1.)).xyz;
+      float cp=wpC.x*8.3+wpC.z*5.9;
+      float a=sin(uTime*11.5+cp),b=sin(uTime*17.3+cp*1.7);
+      transformed.x+=a*.0024;transformed.z+=b*.002;
+      vCandleFlicker=.89+.12*a+.075*b;`);
+    s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying float vCandleFlicker;')
+      .replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb*=vCandleFlicker;');
+  };
+  m.customProgramCacheKey=()=> 'hmCandleFlicker';return m;
+}
 export function buildMaterials(theme) {
   const w = new THREE.Color(...theme.wall), W = (t, o) => surf(t, { world: 1, wall: w, themeLook: theme.look || 0, ...o }); U.uWet.value = theme.wet;
   return { wall: W('wall', { pom: .034 }), floor: W('floor', { pom: .026, wet: 1 }), cobble: W('cobble', { pom: .034, wet: 1 }), ceil: W('vault', { pom: .02 }), rib: W('drum', {}), drum: W('drum', { pom: .012 }), trim: W('carved', {}), stone: W('carved', {}), wood: surf('wood', {}), iron: surf('corroded', { color: 0xc8c0b8 }), bone: surf('bone', {}), branch: surf('branch', { color: 0xc99a72 }), rag: surf('hessian', { color: 0x5a4836 }), clay: surf('carved', { color: 0xc98a62 }), char: surf('carved', { color: 0x30241c, glow: 0xff4a10, glowI: .25 }),
-    bronze: surf('corroded', { color: 0xc0a478, metal: .65 }), seal: surf('steel', { color: 0x9f7952, metal: .68, glow: 0xc4591d, glowI: .10, soft: 1 }), sealDark: W('carved', { color: 0x685043 }), wax: surf('bone', { color: 0xfff0d0, glow: 0xff9a40, glowI: .4 }), cloth: surf('linen', { color: 0x8a2f28 }), banner: surf('banner', { torn: 1, side: THREE.DoubleSide }), sigil: surf('steel', { color: 0xffb85a, metal: 1 }), leather: surf('leather'), gold: surf('steel', { color: 0xffb648, metal: 1 }), cflame: glow(9, 4.6, 1.5), root: surf('wood', { color: 0x9a8a78 }), water: W('floor', { water: 1 }), blade: surf('steel', { metal: 1, color: 0xcfd4d8 }), hole: new THREE.MeshBasicMaterial({ color: 0x030202 }), sky: glow(.5, .78, 1.3), beam: beamMat(), web: surf('cloth', { color: 0xf4f0e8, web: 1, side: THREE.DoubleSide }), fungus: surf('bone', { color: 0xa8d8d0, glow: theme.fungus, glowI: 1.5, soft: 1 }) };
+    bronze: surf('corroded', { color: 0xc0a478, metal: .65 }), seal: surf('steel', { color: 0x9f7952, metal: .68, glow: 0xc4591d, glowI: .10, soft: 1 }), sealDark: W('carved', { color: 0x685043 }), wax: surf('bone', { color: 0xfff0d0, glow: 0xff9a40, glowI: .4 }), cloth: surf('linen', { color: 0x8a2f28 }), banner: surf('banner', { torn: 1, bannerMotion: 1, side: THREE.DoubleSide }), sigil: surf('steel', { color: 0xffb85a, metal: 1 }), leather: surf('leather'), gold: surf('steel', { color: 0xffb648, metal: 1 }), cflame: candleFlame(), root: surf('wood', { color: 0x9a8a78 }), water: W('floor', { water: 1 }), blade: surf('steel', { metal: 1, color: 0xcfd4d8 }), hole: new THREE.MeshBasicMaterial({ color: 0x030202 }), sky: glow(.5, .78, 1.3), beam: beamMat(), web: surf('cloth', { color: 0xf4f0e8, web: 1, side: THREE.DoubleSide }), fungus: surf('bone', { color: 0xa8d8d0, glow: theme.fungus, glowI: 1.5, soft: 1 }) };
 }
 const shell = side => new THREE.MeshBasicMaterial({ colorWrite: false, side, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }); export const SHELL = [shell(THREE.FrontSide), shell(THREE.DoubleSide)];
 export function solid3(l) { // positions only, shared corners welded
@@ -240,11 +257,21 @@ export function generate(seed, depth, planOnly = false) {
   // level ground with nothing special on it, checked a little way round the point
   const plain = (x, z, m = .7) => { for (const [a, b] of [[0, 0], [m, 0], [-m, 0], [0, m], [0, -m]]) { const X = (x + a) / C | 0, Z = (z + b) / C | 0; if (isOpen(X, Z) && (F.k[id(X, Z)] !== '.' || F.o[id(X, Z)] !== ' ')) return false; } return true; }, fy = (x, z) => F.at(x, z);
   // ---- build
-  const mats = buildMaterials(th), group = new THREE.Group(), chunks = new Map(), solids = [], lights = [], flames = [], breakables = [], chests = [], spawns = [], tall = [], hung = [], drips = [];
+  const mats = buildMaterials(th), group = new THREE.Group(), chunks = new Map(), solids = [], lights = [], flames = [], breakables = [], chests = [], spawns = [], tall = [], hung = [], drips = [], decor = [];
   const ck = (x, z) => { const k = (x / C / CH | 0) + ',' + (z / C / CH | 0); let c = chunks.get(k); if (!c) chunks.set(k, c = { b: {}, inst: {}, cx: x / C / CH | 0, cz: z / C / CH | 0, objs: [] }); return c; };
   const quad = (m, x, z, a, b, c, d, n, uv) => { const q = ck(x, z).b[m] ||= { p: [], n: [], u: [], g: [] }; for (const [v, t] of [[a, 0], [b, 1], [c, 2], [a, 0], [c, 2], [d, 3]]) { q.p.push(...v); q.n.push(...n); q.u.push(...uv[t]); } };
   const pc = {}, add = (parts, x, y, z, ry = 0, s = 1) => { const m = new M4().compose(new V3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), ry), new V3(s, s, s)); for (const { m: k, g } of parts) (ck(x, z).b[k] ||= { p: [], n: [], u: [], g: [] }).g.push(g.clone().applyMatrix4(m)); };
   const pr = (k, ...a) => pc[k + a.filter(v => typeof v !== 'function')] ||= proto(P[k](...a)); const solid = (x, z, rad, tallv) => { solids.push({ x, z, r: rad }); if (tallv) tall.push([x, z, rad]); };
+  // Keep cage and its chain together under a ceiling-mounted pivot. The collision map is untouched.
+  const hangCage=(x,low,z,n,ry)=>{
+    const len=n*.062+1.27, root=new THREE.Group(), body=new THREE.Group();
+    root.position.set(x,low+len,z);body.rotation.y=ry;root.add(body);
+    for(const {m,g} of pr('cage',n)){
+      const mesh=new THREE.Mesh(g.clone().translate(0,-len,0),mats[m]);
+      mesh.castShadow=mesh.receiveShadow=true;body.add(mesh);
+    }
+    ck(x,z).objs.push(root);decor.push({root,x,z,low,len,phase:x*.34+z*.57,ax:0,az:0,vx:0,vz:0});
+  };
   const light = (x, y, z, k = 1, c = th.torch, rad = 12) => lights.push({ x, y, z, c, k, r: rad });
   const inst = (k, x, z, ry, s = 1) => { const c = ck(x, z); (c.inst[k] ||= []).push({ x, z, ry, s, k }); };
   const kitV = { ck, add, pr, proto, at, bev, quad, light, isOpen, shaft: shaftGeo }, vaults = new Vaults(kitV);
@@ -277,7 +304,7 @@ export function generate(seed, depth, planOnly = false) {
   // what stands against the walls and hangs from the vault, by the kind of room
   const FIT = { hall: ['cell', 'cell', 'shackles', 'logs', 'cell'], crypt: ['niche', 'niche', 'shackles', 'niche'], store: ['logs', 'cell', 'shackles'], treasure: ['cell', 'niche'], shrine: ['niche', 'niche'], start: ['cell', 'shackles', 'cell'], exit: ['cell', 'shackles', 'cell'], boss: ['cell', 'niche', 'cell', 'shackles', 'cell', 'niche', 'cell'], set: ['cell', 'shackles', 'niche'] };
   const dress = (o, w, near) => { let l = (FIT[o.type] || []).slice(), n = !l.length ? 0 : Math.min(l.length + (o.w * o.d > 30 ? 2 : 0), Math.ceil(w.length * .55)); for (let i = 0; i < n; i++) { const j = w.findIndex(e => solids.every(s => Math.hypot(s.x - e[0] - e[2] * .3, s.z - e[1] - e[3] * .3) > s.r + 1)); if (j < 0) break; const e = w.splice(j, 1)[0], k = l[i % l.length], p = near(e, 0); add(k === 'cell' ? pr('cell') : pr(k, d2, i % 3), p[0], Math.max(0, fy(...near(e, .4))), p[1], Math.atan2(e[2], e[3])); if (k === 'niche') { solids.push({ x: near(e, .15, .5)[0], z: near(e, .15, .5)[1], r: .4 }, { x: near(e, .15, -.5)[0], z: near(e, .15, -.5)[1], r: .4 }); if (d2() < .7) { const q = near(e, .5, .95); add(pr('candles', 5), q[0], 0, q[1]); light(q[0], .5, q[1], .16, [1, .55, .22], 5); } } if (k === 'logs') for (const s of [-.45, 0, .45]) { const q = near(e, .35, s); solids.push({ x: q[0], z: q[1], r: .38 }); } }
-    const cages = { hall: 3, start: 1, exit: 2, store: 1, boss: 6, set: 2, treasure: 1 }[o.type] || 0; for (let i = 0, t = 0; i < cages && t < 30; t++) { const x = (o.x + .5 + d2() * (o.w - 1)) * C, z = (o.z + .5 + d2() * (o.d - 1)) * C, h = o.vy(x, z); if (h < 5 || !plain(x, z, .9) || o.columns.some(c => Math.hypot(c[0] - x, c[1] - z) < 1.1) || vaults.skies.some(c => Math.hypot(c[0] - x, c[1] - z) < 1.8)) continue; const low = Math.min(2.5 + d2() * 1.1, h - 2.1), m = Math.round((h - low - 1.27) / .062); add(pr('cage', m), x, low, z, d2() * 6); i++; }
+    const cages = { hall: 3, start: 1, exit: 2, store: 1, boss: 6, set: 2, treasure: 1 }[o.type] || 0; for (let i = 0, t = 0; i < cages && t < 30; t++) { const x = (o.x + .5 + d2() * (o.w - 1)) * C, z = (o.z + .5 + d2() * (o.d - 1)) * C, h = o.vy(x, z); if (h < 5 || !plain(x, z, .9) || o.columns.some(c => Math.hypot(c[0] - x, c[1] - z) < 1.1) || vaults.skies.some(c => Math.hypot(c[0] - x, c[1] - z) < 1.8)) continue; const low = Math.min(2.5 + d2() * 1.1, h - 2.1), m = Math.round((h - low - 1.27) / .062); hangCage(x,low,z,m,d2()*6); i++; }
     if (o.type === 'hall' && o.w * o.d >= 16) for (let t = 0; t < 24; t++) { const x = (o.x + .6 + d2() * (o.w - 1.2)) * C, z = (o.z + .6 + d2() * (o.d - 1.2)) * C; if (plain(x, z, 1.3) && solids.every(s => Math.hypot(s.x - x, s.z - z) > s.r + 1.9) && Math.max(Math.abs(x - o.cx * C - 1.5), Math.abs(z - o.cz * C - 1.5)) > 2) { const a = d2() * 6; add(pr('wheel'), x, 0, z, a); for (const s of [-.45, 0, .45]) solids.push({ x: x + Math.cos(a) * s, z: z - Math.sin(a) * s, r: .42 }); break; } } };
   for (const o of rooms) { let w = shuffle(walls(o), r); const X = o.cx * C + 1.5, Z = o.cz * C + 1.5, take = () => w.pop();
     vaults.room(o, (x, z) => plain(x, z, .6) && [[1, 1], [1, -1], [-1, 1], [-1, -1]].every(([a, b]) => plain(x + a, z + b, .1)) && Math.max(Math.abs(x - X), Math.abs(z - Z)) > 1.2, d2); for (const [x, z] of o.columns) { add(pr('column', +o.spring.toFixed(2)), x, 0, z, 0); solid(x, z, .52, 1); }
@@ -342,10 +369,10 @@ export function generate(seed, depth, planOnly = false) {
     const cast = [[], []]; for (const k in c.b) { const q = c.b[k], l = q.g; if (q.p.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(q.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(q.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(q.u, 2)); l.push(g); }
       const g = l.length > 1 ? mergeGeometries(l) : l[0]; g.computeBoundingSphere(); if (!['floor', 'cobble', 'ceil', 'rib', 'banner', 'cflame', 'sigil', 'seal', 'sealDark', 'web', 'fungus', 'water', 'sky', 'beam', 'hole'].includes(k)) cast[mats[k].side === THREE.DoubleSide ? 1 : 0].push(g); const m = new THREE.Mesh(g, mats[k]); m.receiveShadow = !['cflame', 'sky', 'beam', 'hole'].includes(k); m.matrixAutoUpdate = false; c.g.add(m); l.forEach(x => x !== g && x.dispose()); }
     cast.forEach((l, i) => { if (!l.length) return; const m = new THREE.Mesh(solid3(l), SHELL[i]); m.castShadow = true; m.matrixAutoUpdate = false; m.renderOrder = -10; c.g.add(m); });
-    for (const m of c.g.children) for (const n in m.geometry.attributes) m.geometry.attributes[n].onUpload(freed); }
+    for (const m of c.g.children) for (const n in m.geometry.attributes) m.geometry.attributes[n].onUpload(freed); for(const o of c.objs)c.g.add(o); }
   const bmesh = {}; for (const b of breakables) { (bmesh[b.k] ||= []).push(b); } const insts = [];
   for (const k in bmesh) { const l = bmesh[k]; for (const { m, g } of pr(k)) { const im = new THREE.InstancedMesh(g, mats[m], l.length); im.castShadow = im.receiveShadow = true; im.userData.l = l; insts.push(im); l.forEach((b, i) => { b.m = new M4().compose(new V3(b.x, 0, b.z), new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), b.ry), new V3(b.s, b.s, b.s)); im.setMatrixAt(i, b.m); }); im.computeBoundingSphere(); group.add(im); } }
-  const W = { seed, depth, th, boss, H, room, rooms, start, exit, exitPos, open, id, flow, mats, group, chunks, solids, lights, flames, breakables, chests, spawns, tall, drips, chains: hung, skies: vaults.skies, insts, F, isOpen, shut, secrets: hid, fy: (x, z) => F.at(x, z) };
+  const W = { seed, depth, th, boss, H, room, rooms, start, exit, exitPos, open, id, flow, mats, group, chunks, solids, lights, flames, breakables, chests, spawns, tall, drips, decor, chains: hung, skies: vaults.skies, insts, F, isOpen, shut, secrets: hid, fy: (x, z) => F.at(x, z) };
   const bk = new Map(); for (const s of solids) { for (let z = (s.z - 1.2) / C | 0; z <= ((s.z + 1.2) / C | 0); z++) for (let x = (s.x - 1.2) / C | 0; x <= ((s.x + 1.2) / C | 0); x++) { const k = id(x, z); bk.has(k) ? bk.get(k).push(s) : bk.set(k, [s]); } } W.bk = bk;
   bake(W); W.traps = new Traps(W, F, kit); return W;
 }
@@ -379,7 +406,38 @@ export function bake(W) {
   const done = W.wallOcc.slice(); for (let p = 0; p < 2; p++) { const pend = []; for (let z = 1; z < G - 1; z++) for (let x = 1; x < G - 1; x++) { const o = z * G + x; if (!done[o]) continue; for (const n of [o - 1, o + 1, o - G, o + G, o - G - 1, o - G + 1, o + G - 1, o + G + 1]) if (!done[n]) { fl(o, 0, n); pend.push(o); break; } } pend.forEach(o => done[o] = 0); }
   const T = d => { const t = new THREE.DataTexture(d, G, G, THREE.RGBAFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; }; W.lm = [T(a), T(b), T(c)]; W.lit = L;
 }
-export function activate(W) { U.uL0.value = W.lm[0]; U.uL1.value = W.lm[1]; U.uL2.value = W.lm[2]; U.uGI.value = 1 / (N * C); }
+// World-space cosmetic impulses: banners take the same local gust, cages swing around their top attachment.
+export function disturbDecor(W,x,y,z,r,strength,dx=0,dz=0){
+  if(!W || !(r>0))return 0;
+  U.uDraft.value.set(x,z,Math.min(1.8,strength),U.uTime.value);
+  let count=0;
+  for(const q of W.decor||[]){
+    const d=Math.hypot(q.x-x,Math.max(0,q.low-y,y-(q.low+q.len)),q.z-z);
+    if(d>=r)continue;
+    let a=dx,b=dz;if(Math.hypot(a,b)<.001){a=q.x-x;b=q.z-z;}
+    const l=Math.hypot(a,b)||1,k=Math.min(.44,strength*.16)*(1-d/r);
+    q.vx=Math.max(-.55,Math.min(.55,q.vx-b/l*k));q.vz=Math.max(-.55,Math.min(.55,q.vz+a/l*k));count++;
+  }
+  return count;
+}
+export function swayDecor(W,dt,time,eye,wind){
+  if(!W?.decor || !(dt>0))return;
+  const step=Math.min(dt,.05);
+  for(const q of W.decor){
+    const d=Math.hypot(q.x-eye.x,q.z-eye.z),near=!!wind&&d<2.5;
+    const w=Math.sqrt(9.8/Math.max(1,q.len*.74)),a=Math.sin(time*.73+q.phase)*.018,b=Math.sin(time*.61+q.phase*1.7)*.022;
+    const force=near?Math.max(0,1-d/2.5)*.018:0;
+    q.vx+=( (a-q.ax)*w*w-(wind?.vz||0)*force )*step;
+    q.vz+=( (b-q.az)*w*w+(wind?.vx||0)*force )*step;
+    const drag=Math.exp(-step*.95);
+    q.vx*=drag;q.vz*=drag;
+    const ax=q.ax+q.vx*step,az=q.az+q.vz*step;
+    q.ax=Math.max(-.14,Math.min(.14,ax));q.az=Math.max(-.14,Math.min(.14,az));
+    if(ax!==q.ax)q.vx*= -.2;if(az!==q.az)q.vz*= -.2;
+    q.root.rotation.x=q.ax;q.root.rotation.z=q.az;
+  }
+}
+export function activate(W) { U.uDraft.value.set(0,0,0,-100); U.uL0.value = W.lm[0]; U.uL1.value = W.lm[1]; U.uL2.value = W.lm[2]; U.uGI.value = 1 / (N * C); }
 export function emptyOut(W) { W.group.traverse(o => o.geometry?.dispose()); W.lm.forEach(t => t.dispose()); W.group.clear(); W.chunks.clear(); }
 export function dispose(W) { Object.values(W.mats).forEach(m => m.dispose()); }
 // chunk visibility: rays through the floor plan mark what can possibly be seen
