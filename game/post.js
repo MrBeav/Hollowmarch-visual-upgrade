@@ -1,6 +1,7 @@
 // Frame pipeline: HDR scene (MSAA) -> half-res lit fog + contact shadow -> bloom chain -> film composite
 import * as THREE from 'three';
 import { U } from './materials.js';
+import { atmosphereField } from './atmosphere.js';
 const M1 = new THREE.Matrix4(), M2 = new THREE.Matrix4(), V = `varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}`;
 const mk = (f, u, d) => new THREE.ShaderMaterial({ vertexShader: V, fragmentShader: 'varying vec2 vUv;\n' + f, uniforms: u, defines: d || {}, depthTest: false, depthWrite: false });
 const GN = 160; // the bounce map covers the whole floor plan, one texel to 75 cm
@@ -11,7 +12,7 @@ export class Post {
     const u = v => ({ value: v }), nd = new Uint8Array(32768); let sd = 9; for (let i = 0; i < nd.length; i++) { sd = Math.imul(sd ^ sd >>> 15, sd | 1); sd ^= sd + Math.imul(sd ^ sd >>> 7, sd | 61); nd[i] = Math.imul(sd ^ i * 2654435761, 1597334677) >>> 24; } // drifting mist, looked up instead of worked out
     const tN = new THREE.Data3DTexture(nd, 32, 32, 32); tN.format = THREE.RedFormat; tN.minFilter = tN.magFilter = THREE.LinearFilter; tN.wrapS = tN.wrapT = tN.wrapR = THREE.RepeatWrapping; tN.unpackAlignment = 1; tN.needsUpdate = true;
     this.fx = { tN:u(tN), uTS:u(1 / 4096), uTC:u(new THREE.Vector3(1, .5, .2)), tD:u(null), uIP:u(new THREE.Matrix4()), uCW:u(new THREE.Matrix4()), uP:u(new THREE.Matrix4()), uPL:u(new THREE.Vector3()), uPC:u(new THREE.Vector3()), uRes:u(new THREE.Vector2()), uDens:u(.03), uFar:u(60), uL0:U.uL0, uL2:U.uL2, uGD:U.uGD, uGI:U.uGI, uTime:U.uTime, uFr:u(0), uS0:u(null), uS1:u(null), uS2:u(null), uS3:u(null), uW:{ value: [0, 1, 2].map(() => new THREE.Vector4(0, -99, 0, 0)) }, uM:{ value: [0, 1].map(() => new THREE.Vector4()) }, uMT:u(9), uMC:u(new THREE.Vector3(.42, .62, 1)) };
-    const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); white.needsUpdate = true; this.white = white; for (const k of ['uS0', 'uS1', 'uS2', 'uS3']) this.fx[k].value = white; this.fxs = ['uS0', 'uS1', 'uS2', 'uS3'];
+    const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); white.needsUpdate = true; this.white = white; this.fx.uAtmos = u(white); this.fx.uAtmosOn = u(0); this.fx.uAtmosTint = u(new THREE.Vector3(1,1,1)); for (const k of ['uS0', 'uS1', 'uS2', 'uS3']) this.fx[k].value = white; this.fxs = ['uS0', 'uS1', 'uS2', 'uS3'];
     // light that bounces: every moving light shines on the floor plan, then spreads from open tile to open tile and comes back off the walls
     this.lights = Array.from({ length: 5 }, () => ({ p: new THREE.Vector4(0, -99, 0, 0), c: new THREE.Vector3() })); this.gt = 0; this.gu = { tO: u(null), tP: u(null), tS: u(null), uP: { value: this.lights.map(l => l.p) }, uC: { value: this.lights.map(l => l.c) }, uSz: u(120) };
     const O = `uniform sampler2D tO,tP,tS;uniform float uSz;float wl(vec2 p){return step(.5,textureLod(tO,p,0.).r);}`;
@@ -24,6 +25,11 @@ export class Post {
       vec3 vp(vec2 u){vec4 p=uIP*vec4(vec3(u,textureLod(tD,u,0.).x)*2.-1.,1.);return p.xyz/p.w;}
       uniform highp sampler3D tN; uniform sampler2D uGD; uniform float uFr;
       #ifdef SHAFT
+        #if SHAFT > 1
+       uniform sampler2D uAtmos; uniform float uAtmosOn; uniform vec3 uAtmosTint;
+      #endif
+        #endif
+      #ifdef SHAFT
        #include <packing>
        uniform sampler2D uS0; uniform vec4 uM[2]; uniform float uMT; uniform vec3 uMC;
        vec2 cuv(vec3 v,float ts){vec3 a=abs(v);float s=1./max(a.x,max(a.y,a.z));a*=s;v*=s*(1.-2.*ts);vec2 p=v.xy;float al=1.5*ts,ao=1.-al;if(a.z>=ao){if(v.z>0.)p.x=4.-v.x;}else if(a.x>=ao){float sx=sign(v.x);p.x=v.z*sx+2.*sx;}else if(a.y>=ao){float sy=sign(v.y);p.x=v.x+2.*sy+2.;p.y=v.z*sy-2.;}return vec2(.125,.25)*p+vec2(.375,.75);}
@@ -35,13 +41,37 @@ export class Post {
       float n3(vec3 x){vec3 i=floor(x),f=x-i;f=f*f*(3.-2.*f);return textureLod(tN,(i+f+.5)/32.,0.).r;}
       void main(){vec3 P=vp(vUv);float L=min(length(P),uFar);vec2 q=mod(floor(gl_FragCoord.xy),4.);float j=fract((q.x+q.y*4.)*.4375+.03);
        j=fract(j+uFr*.618034);vec3 o=uCW[3].xyz,d=normalize((uCW*vec4(P,0.)).xyz);vec3 acc=vec3(0);float T=1.,st=L/float(STEPS);
-       for(int i=0;i<STEPS;i++){vec3 p=o+d*(float(i)+j)*st;vec2 g=p.xz*uGI;float dn=uDens*max(.35,1.35-.22*p.y)*(.45+1.1*n3(p*.55+vec3(uTime*.12,-uTime*.05,uTime*.07)));
+       for(int i=0;i<STEPS;i++){
+        float stepLen=st, sampleDist=(float(i)+j)*st;
+        #ifdef SHAFT
+        #if SHAFT > 1
+         // A denser near-camera distribution keeps waist-high mist and close torch shafts resolved.
+         float f0=float(i)/float(STEPS),f1=float(i+1)/float(STEPS);
+         float d0=L*(.30*f0+.70*f0*f0),d1=L*(.30*f1+.70*f1*f1);
+         stepLen=d1-d0;sampleDist=mix(d0,d1,j);
+        #endif
+        #endif
+        vec3 p=o+d*sampleDist;vec2 g=p.xz*uGI;float dn=uDens*max(.35,1.35-.22*p.y)*(.45+1.1*n3(p*.55+vec3(uTime*.12,-uTime*.05,uTime*.07)));
+        float smoke=0.;
         #ifdef SHAFT
          // Slow, broken banks of damp mist, strongest near the floor. Keep the same ray budget.
          float groundMist=(1.-smoothstep(.1,1.4,p.y))*(.35+.65*n3(p*vec3(.38,1.1,.38)+vec3(-uTime*.045,0.,uTime*.025)));
          dn+=uDens*.36*groundMist;
         #endif
         dn=max(dn,0.)*exp(min(p.y+.5,0.)*1.6);
+        #ifdef SHAFT
+        #if SHAFT > 1
+         if(uAtmosOn>.5){
+          vec4 field=textureLod(uAtmos,g,0.);float floorY=field.g*14.-10.,h=p.y-floorY;
+          float broad=n3(p*vec3(.24,.62,.24)+vec3(uTime*.05,0.,-uTime*.032));
+          float fine=n3(p*vec3(.81,1.8,.81)+vec3(-uTime*.04,uTime*.03,uTime*.026));
+          float bank=(1.-smoothstep(.05,1.2+1.1*broad,h))*smoothstep(-.20,.10,h);
+          smoke=field.b*smoothstep(.85,2.0,h)*(1.-smoothstep(3.8,6.0,h))*(.30+1.25*n3(p*vec3(.67,.32,.67)+vec3(uTime*.046,-uTime*.30,0.)));
+          float veil=uDens*(.35+.65*broad)*(.72+.28*fine);
+          dn=(veil*(.70+field.r*.8)+bank*uDens*field.r*2.2*(.38+.8*broad)+smoke*.045)*field.a;
+         }
+        #endif
+        #endif
         vec3 c0=textureLod(uL0,g,0.).rgb,w=p-uPL;float mine=1.;
         #ifdef SHAFT
          mine=sh(uS0,w,uTS,.12,15.);
@@ -56,11 +86,21 @@ export class Post {
          float mu=dot(-d,w*inversesqrt(max(dot(w,w),.01)));
          scatter=.8+.85*pow(clamp(mu*.5+.5,0.,1.),3.);
         #endif
+        #ifdef SHAFT
+        #if SHAFT > 1
+         if(uAtmosOn>.5){
+          c*=mix(vec3(1.),uAtmosTint,.26);
+          // Smoke is lit by the existing baked sources, rather than glowing on its own.
+          c*=1.+smoke*.15;
+          scatter*=1.+.40*pow(clamp(mu,0.,1.),5.);
+         }
+        #endif
+        #endif
         c+=uPC*mine*scatter/(dot(w,w)+1.2)*.135;
         #ifdef SHAFT
          for(int m=0;m<2;m++)if(uM[m].w>.01){vec2 q=p.xz-uM[m].xy;q-=vec2(.16,.10)*(uM[m].z-p.y);float r=max(abs(q.x),abs(q.y));float e=(1.-smoothstep(1.1,1.5,r+.3*(n3(vec3(q*3.1,uTime*.04))-.5)))*(.55+.9*n3(vec3(p.x*2.6,p.y*.35-uTime*.05,p.z*2.6)));c+=uMC*uM[m].w*e*smoothstep(-.4,.8,p.y);dn+=e*.05*uM[m].w;}
         #endif
-        float a=exp(-dn*st);acc+=T*(1.-a)*c;T*=a;}
+        float a=exp(-dn*stepLen);acc+=T*(1.-a)*c;T*=a;}
        float ao=1.;
        #ifdef AO
         if(L<30.){vec3 N=normalize(cross(dFdx(P),dFdy(P)));float R=.55,s=0.;float sc=R*uP[1][1]*.5/-P.z;float ph=j*6.283;
@@ -131,7 +171,18 @@ export class Post {
     this.w = w; this.h = h;
   }
   pass(m, t, clear = true) { this.q.material = m; this.r.setRenderTarget(t); const a = this.r.autoClear; this.r.autoClear = clear; this.r.render(this.s, this.c); this.r.autoClear = a; }
-  floor(W, G) { const d = new Uint8Array(G * G); for (let i = 0; i < d.length; i++) d[i] = W.wallOcc[i] ? 255 : 0; this.gu.tO.value?.dispose(); const t = this.gu.tO.value = new THREE.DataTexture(d, G, G, THREE.RedFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true; this.gu.uSz.value = 1 / U.uGI.value; this.wipe = true; this.cut = true; }
+  floor(W, G) { const d = new Uint8Array(G * G); for (let i = 0; i < d.length; i++) d[i] = W.wallOcc[i] ? 255 : 0; this.gu.tO.value?.dispose(); const t = this.gu.tO.value = new THREE.DataTexture(d, G, G, THREE.RedFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true; this.gu.uSz.value = 1 / U.uGI.value;
+    // Town cutscenes keep their existing atmosphere. Dispose the previous floor texture.
+    if(this.fx.uAtmos.value!==this.white)this.fx.uAtmos.value.dispose();
+    this.fx.uAtmos.value=this.white;this.fx.uAtmosOn.value=0;
+    if(W.F&&W.rooms&&W.isOpen){
+      const {size,data}=atmosphereField(W,W.F.N,3), a=new THREE.DataTexture(data,size,size,THREE.RGBAFormat);
+      a.minFilter=a.magFilter=THREE.LinearFilter;a.unpackAlignment=1;a.needsUpdate=true;
+      this.fx.uAtmos.value=a;this.fx.uAtmosOn.value=1;
+      const tint=W.th.look===1?[.77,1.04,1.02]:W.th.look===2?[.84,.91,1.10]:[1.11,.91,.78];
+      this.fx.uAtmosTint.value.set(...tint);
+    }
+    this.wipe = true; this.cut = true; }
   open(cx, cz, L, G) { const t = this.gu.tO.value; for (let j = 0; j < L; j++) for (let i = 0; i < L; i++) t.image.data[(cz * L + j) * G + cx * L + i] = 0; t.needsUpdate = true; }
   bounce(dt) { const g = this.g, u = this.gu; if (!u.tO.value) return; if (this.wipe) { this.wipe = false; for (const t of g) { this.r.setRenderTarget(t); this.r.clear(); } this.gt = .5; } this.gt = Math.min(this.gt + dt, .5); if (this.gt < .016) return; this.pass(this.shine, g[2]); u.tS.value = g[2].texture; const n = Math.min(30, (this.gt / .016 | 0)) * 6; this.gt %= .016; for (let i = 0; i < n; i++) { u.tP.value = g[0].texture; this.pass(this.spread, g[1]); [g[0], g[1]] = [g[1], g[0]]; } U.uGD.value = g[0].texture; }
   render(scene, cam) {

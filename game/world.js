@@ -158,6 +158,57 @@ const P = {
     for (const side of [-1,1]) for (const yy of [-.40,.40]) o.push({m:'iron',s:3,g:at(new THREE.SphereGeometry(.018,8,6),side*.27,yy,.146,0,0,0,new V3(1,1,.55))});
     return o;
   },
+  // Small, weathered wall assemblages. Each stays within 35 cm of the masonry.
+  storyVignette(kind) {
+    const o=[], B=(m,x,y,z,ww,hh,dd,b=.01,rz=0)=>o.push({m,g:at(bev(ww,hh,dd,b),x,y,z,0,0,rz)}),
+      T=(m,x,y,z,r,t=.012)=>o.push({m,g:at(new THREE.TorusGeometry(r,t,8,24),x,y,z),s:3});
+    const shelf=(m='trim')=>{ B(m,0,0,.17,1.13,.105,.34,.022);for(const s of [-1,1])B('iron',s*.45,-.17,.09,.06,.25,.15,.01); };
+    if(kind==='shrine'){
+      shelf();B('trim',0,.48,.065,.86,.83,.11,.035);
+      T('bronze',0,.57,.13,.25,.023);
+      B('bronze',0,.57,.16,.06,.52,.04,.009,.785);B('bronze',0,.57,.16,.52,.06,.04,.009,.785);
+      for(let i=0;i<7;i++){
+        const x=(i-3)*.135,h=.06+(i*7%5)*.035;
+        o.push({m:'wax',g:at(cyl(.024,.034,h,12),x,.06+h/2,.21)}, {m:'cflame',g:at(new THREE.SphereGeometry(.011,8,6),x,.075+h,.21,0,0,0,new V3(1,2.4,1))});
+        o.push({m:'wax',g:at(new THREE.SphereGeometry(.04,9,7),x,.061,.21,0,0,0,new V3(1,.14,1.2))});
+      }
+    }else if(kind==='crypt'){
+      shelf(); B('drum',0,.34,.064,1.02,.55,.11,.026);
+      for(let i=-1;i<=1;i++){
+        o.push({m:'bone',g:at(skullGeo(.115),i*.29,.18,.18,0,i*.23,0)});
+        for(const s of [-1,1])o.push({m:'bone',g:at(longBone(.24,.016),i*.29+s*.06,.08,.21,0,0,s*.62)});
+      }
+      for(const x of [-.47,.47])B('trim',x,.35,.13,.085,.68,.12,.012);
+    }else if(kind==='library'){
+      shelf('wood'); B('wood',0,.35,.06,.92,.63,.10,.014);
+      for(let i=0;i<6;i++){
+        const x=(i-2.5)*.14,h=.24+(i*3%4)*.045;
+        B(i%2?'leather':'cloth',x,.06+h*.5,.19,.10,h,.24,.012,(i-2.5)*.022);
+        for(let j=0;j<2;j++)B('bronze',x,.10+j*.084,.315,.085,.012,.013,.003);
+      }
+      B('wood',.02,.52,.12,.68,.12,.10,.014,-.09);T('iron',.46,.58,.14,.07);
+    }else if(kind==='boss'){
+      // Blackened steel heraldry suspended from battered iron brackets.
+      B('iron',0,.64,.10,1.03,.10,.18,.018);
+      for(const s of [-1,1]){
+        T('iron',s*.41,.54,.18,.065,.015);
+        for(let i=0;i<11;i++)o.push({m:'iron',s:4,g:at(new THREE.TorusGeometry(.041,.010,6,14),s*.41,.46-i*.068,.17,0,i%2?Math.PI/2:0,0,new V3(.90,1.35,1))});
+      }
+      B('sealDark',0,.29,.10,.58,.70,.14,.05);B('bronze',0,.29,.19,.40,.49,.035,.025,.785);
+      for(const s of [-1,1])o.push({m:'iron',s:3,g:taper([[s*.04,.26,.22],[s*.24,.43,.21],[s*.31,.66,.20]],.033,.12,14,8)});
+    }else{
+      // Abandoned supply station: oil flasks, a hanging key ring and coiled rope.
+      shelf('wood');B('wood',0,.52,.065,1.05,.16,.10,.017);
+      for(let i=0;i<3;i++){
+        const x=-.31+i*.20, h=.22+(i%2)*.07;
+        o.push({m:'clay',g:at(lathe([[0,0],[.065,0],[.079,.035],[.075,h*.7],[.031,h*.87],[.033,h],[.042,h],[.042,h+.02],[0,h+.02]],18),x,.06,.19)});
+        B('leather',x,.06+h+.008,.19,.067,.025,.067,.01);
+      }
+      T('iron',.34,.44,.18,.07,.016);for(let i=0;i<3;i++){const x=.30+i*.045;B('iron',x,.29-i*.02,.19,.018,.19,.024,.004,i*.13);B('iron',x+.027,.21-i*.02,.19,.07,.025,.024,.004);}
+      for(let i=0;i<4;i++)T('rag',.39,.20+i*.026,.20,.11-i*.012,.016);
+    }
+    return o;
+  },
   // Wall fixtures fit entirely inside the existing narrow architectural trim.
   floodOutlet() {
     const o = [{m:'trim',g:at(bev(.65,.66,.09,.035),0,.33,.055)}, {m:'hole',g:at(new THREE.PlaneGeometry(.37,.39),0,.31,.106)}];
@@ -331,7 +382,7 @@ export function generate(seed, depth, planOnly = false) {
     }
     // Art direction uses its own seeded stream and unused wall bays, never adding collisions.
     const storyWalls = memorialWalls.filter(e => plain(...near(e,.35),.12));
-    const nStory = Math.min(storyWalls.length, o.type === 'boss' ? 4 : Math.max(1,Math.floor((o.w+o.d)/5)));
+    const nStory = Math.min(Math.max(0,storyWalls.length-1), o.type === 'boss' ? 4 : Math.max(1,Math.floor((o.w+o.d)/5)));
     for(let i=0;i<nStory;i++){
       const e=storyWalls.splice(Math.floor(drng()*storyWalls.length),1)[0], a=Math.atan2(e[2],e[3]), q=near(e,.025), base=fy(...near(e,.35));
       if(o.type==='boss'){
@@ -348,6 +399,18 @@ export function generate(seed, depth, planOnly = false) {
         const t=near(e,.24,(drng()-.5)*.5);drips.push({x:t[0],z:t[1],y:Math.min(o.h-.55,3.25+drng()*.65),floor:0,period:1.8+drng()*2.7,phase:drng()*4});
       }else if(th.look===2 && o.h>3.8){
         add(pr('prisonIron'),q[0],2.72+base,q[1],a);
+      }
+    }
+    // One readable, room-specific vignette on a remaining bare bay; does not add collision.
+    // Check floor space and headroom; the ledge is above the player's walking surface.
+    const vignetteWalls=storyWalls.filter(e=>plain(...near(e,.40),.20)&&solids.every(s=>Math.hypot(s.x-e[0]-e[2]*.4,s.z-e[1]-e[3]*.4)>s.r+.65));
+    if(vignetteWalls.length){
+      const e=vignetteWalls[Math.floor(drng()*vignetteWalls.length)],q=near(e,.018),base=fy(...near(e,.40));
+      const kind=['boss','crypt','shrine','library'].includes(o.type)?o.type:'supply';
+      const y=base+(kind==='boss'?2.28:1.18);
+      if(y+.9<o.h&&base>=-.1){
+        add(pr('storyVignette',kind),q[0],y,q[1],Math.atan2(e[2],e[3]));
+        if(kind==='shrine'){const t=near(e,.48);light(t[0],y+.3,t[1],.18,[1,.56,.26],5);}
       }
     }
     const nb = { store: 11, start: 3, exit: 3, boss: 0 }[o.type] ?? 5; for (let i = 0; i < nb && w.length; i++) { const e = w[i % w.length], k = r() < .42 ? 'barrel' : r() < .5 ? 'crate' : 'urn', p = near(e, .55 + r() * .25, (r() - .5) * 1.7); if (plain(p[0], p[1], .5) && breakables.concat(solids).every(b => Math.hypot(b.x - p[0], b.z - p[1]) > .8)) { const b = { x: p[0], z: p[1], k, r: .38, ry: r() * 6, s: .9 + r() * .2, alive: true }; breakables.push(b); } }

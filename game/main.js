@@ -25,7 +25,7 @@ const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } 
 const S = Object.assign({ q: 2, gore: 2, auto: true, sens: 1, fov: 78, bri: 1, vol: .7, shk: 1 }, store.get('hm.set')); let save = store.get('hm.run');
 const Q = [ // Low, Medium, High, Ultra
   { tex: 1024, msaa: 2, pom: 1, sh: 512, st: 14, sc: 1, ao: 1, taa: 0 }, { taa: 1, tex: 2048, msaa: 2, pom: 1, sh: 1024, st: 12, sc: 1, ao: 1 }, { tex: 2048, msaa: 2, pom: 1, sh: 2048, st: 12, sc: 1, ao: 1, taa: 1, shaft: 1 },
-  { tex: 4096, msaa: 2, pom: 1, sh: 2048, st: 14, sc: 1, ao: 1, taa: 1, shaft: 2, torches: 3, ssr: 1, det: 1, psh: 1 }];
+  { tex: 4096, msaa: 2, pom: 1, sh: 2048, st: 24, sc: 1, ao: 1, taa: 1, shaft: 2, torches: 3, ssr: 1, det: 1, psh: 1 }];
 const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: false, powerPreference: 'high-performance', stencil: false, depth: false });
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.info.autoReset = false;
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(S.fov, 1, .05, 70), post = new Post(renderer), snd = new Sound(), flames = new Flames(), sparks = new Sparks(), dust = new Dust(), combatFX = new CombatFX(); scene.add(cam, flames.mesh, sparks.mesh, dust.mesh, combatFX.group); cam.rotation.order = 'YXZ';
