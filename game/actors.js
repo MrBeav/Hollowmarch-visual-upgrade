@@ -11,6 +11,30 @@ const mats = () => AM ||= { x_bone: surf('x_bone'), x_spider: surf('x_spider'), 
   ...Object.fromEntries(Object.keys(EXT).filter(k => k.startsWith('g_')).map(k => [k, surf(k)])),
   eye: glow(7, 1.3, .05), eyeSpi: glow(3.2, .28, .06), eyeKey: glow(6, 3, .15), eyeCold: glow(.5, 3, 7), wood: surf('wood'), chitin: surf('carved', { color: 0x5a463c }), hair: surf('cloth', { color: 0x3a2c24 }), mark: surf('carved', { color: 0xb0301c }), void: new THREE.MeshBasicMaterial({ color: 0x020202 }) };
 export { mats as actorMats };
+// Bounded, deterministic finishes shared across enemies and both LODs.
+// Keep the sculpted meshes, scanned maps, eye colours and base actor materials intact.
+const enemyFinishes = {
+  x_bone: ['x_bone', 'BONE'], bone: ['bone', 'BONE'], dark: ['bone', 'BONE'],
+  iron: ['corroded', 'ARMOR'], rust: ['rust', 'ARMOR'], dread: ['steel', 'ARMOR'],
+  steel: ['steel', 'ARMOR'], black: ['steel', 'ARMOR'], gold: ['steel', 'ARMOR'],
+  habit: ['hessian', 'CLOTH'], shroud: ['hessian', 'CLOTH'], kilt: ['linen', 'CLOTH'],
+  cloth: ['linen', 'CLOTH'], robe: ['hessian', 'CLOTH'], leather: ['leather', 'CLOTH'],
+  x_spider: ['x_spider', 'CHITIN'], chitin: ['carved', 'CHITIN']
+};
+const enemyPalettes = [
+  [1, 1, 1], [1.06, .98, .89], [.90, .96, 1.04], [.91, .85, .79],
+  [.94, .97, 1.04] // Orrun: cold, aged plate against warmer torchlight
+];
+const enemyMaterialCache = enemyPalettes.map(() => new Map());
+function enemyMaterial(key, variant, M) {
+  const def = enemyFinishes[key]; if (!def) return M[key];
+  const cache = enemyMaterialCache[variant]; if (cache.has(key)) return cache.get(key);
+  const base = M[key], rgb = enemyPalettes[variant], color = base.color.clone();
+  color.r *= rgb[0]; color.g *= rgb[1]; color.b *= rgb[2];
+  const mat = surf(def[0], { color, side: base.side, metal: base.metalness,
+    enemyFinish: 'ENEMY_' + def[1], enemySeed: variant + 1 });
+  cache.set(key, mat); return mat;
+}
 // bones: name -> [parent, x, y, z] in model space
 const HB = { hips: [null, 0, .95, 0], chest: ['hips', 0, 1.12, 0], head: ['chest', 0, 1.58, .02], uR: ['chest', -.21, 1.46, 0], lR: ['uR', -.23, 1.17, 0], uL: ['chest', .21, 1.46, 0], lL: ['uL', .23, 1.17, 0], tR: ['hips', -.1, .92, 0], sR: ['tR', -.11, .49, .01], tL: ['hips', .1, .92, 0], sL: ['tL', .11, .49, .01], wpn: ['lR', -.24, .87, .04], shd: ['lL', .25, .98, .05] };
 // CB hips: [null, 0, .9, 0], chest: ['hips', 0, 1.1, 0], head: ['chest', 0, 1.55, 0], uR: ['chest', -.2, 1.42, 0], lR: ['uR', -.22, 1.14, .02], uL: ['chest', .2, 1.42, 0], lL: ['uL', .22, 1.14, .02] };
@@ -116,9 +140,10 @@ function onlyShape(l, M) { const g = new THREE.BufferGeometry(), ix = l.g.index.
 export const MIN_VARIANTS = KINDS.skeleton.vars.length;
 export function makeEnemy(kind, i, depth) {
   const K = KINDS[kind], vi = K.vars ? i % K.vars.length : 0, key = kind + vi, c = protoCache[key] ||= compile(BUILD(kind, vi, HIGH)), M = mats();
+  const finish = kind === 'boss' ? 4 : ((Math.imul(i + 1, 13) ^ Math.imul(depth, 7)) >>> 0) % 4;
   const bones = {}, list = c.names.map(n => { const b = new THREE.Bone(); bones[n] = b; b.name = n; return b; }); for (const n of c.names) { const [p, x, y, z] = c.bones[n]; if (p) { const q = c.bones[p]; bones[p].add(bones[n]); bones[n].position.set(x - q[1], y - q[2], z - q[3]); } else bones[n].position.set(x, y, z); bones[n].userData.rest = bones[n].position.clone(); }
   const mesh = new THREE.Group(), sk = mesh.skeleton = (mesh.add(bones.hips), mesh.updateMatrixWorld(true), new THREE.Skeleton(list)); // full model near you, light model for shadows and distance
-  const skin = d => { const o = new THREE.SkinnedMesh(d.g, d.ms.map(m => M[m])); o.receiveShadow = o.castShadow = true; o.boundingSphere = new THREE.Sphere(new V3(0, .9, 0), 1.9); mesh.add(o); o.updateMatrixWorld(true); o.bind(sk); return o; }; const hi = skin(c); let lo = null;
+  const skin = d => { const o = new THREE.SkinnedMesh(d.g, d.ms.map(m => enemyMaterial(m, finish, M))); o.receiveShadow = o.castShadow = true; o.boundingSphere = new THREE.Sphere(new V3(0, .9, 0), 1.9); mesh.add(o); o.updateMatrixWorld(true); o.bind(sk); return o; }; const hi = skin(c); let lo = null;
   { const l = protoCache[key + 'lo'] ||= compile(BUILD(kind, vi, LOW)); lo = skin(l); lo.castShadow = hi.castShadow = false; hi.renderOrder = lo.renderOrder = -5;
     const g = l.sh ||= onlyShape(l, M), o = mesh.userData.sh = new THREE.SkinnedMesh(g, GHOST); o.castShadow = true; o.visible = false; o.boundingSphere = hi.boundingSphere; mesh.add(o); o.updateMatrixWorld(true); o.bind(sk); }
   mesh.userData.lod = d => { if (!lo) return; const near = d < 11 * K.scale; hi.visible = near; lo.visible = !near; }; mesh.scale.set(K.scale * (kind === 'boss' ? 1.2 : 1), K.scale, K.scale * (kind === 'boss' ? 1.2 : 1));
@@ -156,12 +181,15 @@ function poseHuman(e, dt) {
   const T = e.it = (e.it ?? Math.random() * 9) + dt, m = e.mv = (e.mv || 0) + (Math.min(1, e.move / 1.1) - (e.mv || 0)) * (1 - Math.exp(-dt * 9)), W = e.wT || K.wind, w = e.st === 'wind' || e.st === 'roar' ? ss(0, .62, e.t / W) + .12 * ss(.62, 1, e.t / W) : 0, hit = e.st === 'strike' ? (e.atk === 2 && e.kind === 'boss' ? .55 : ss(0, .12, e.t)) : 0, rec = e.st === 'rec' ? 1 - ss(.2, 1, e.t / K.rec) : 0, H = Math.max(hit, rec), st = e.st === 'stagger' ? Math.sin(Math.min(1, e.t / (e.sg || .4)) * Math.PI) : 0, kk = 1 - Math.exp(-dt * (e.st === 'strike' ? 42 : 13));
   const X = acting(e, dt), xb = X?.b, xw = X?.w || 0, set = (n, x, y, z, k = kk) => { if (e.lost?.has(n)) return; const o = xb?.[n]; if (o) { x += (o[0] - x) * xw; y += (o[1] - y) * xw; z += (o[2] - z) * xw; } E(b[n], x, y, z, k); }, stride = 1.12 * K.scale, dph = Math.min(e.move * dt / stride, .12); e.gp = ((e.gp ?? Math.random()) + dph) % 1;
   const cy = Math.cos(e.yaw), sy = Math.sin(e.yaw), sp2 = Math.hypot(e.v.x, e.v.z) || 1, fz = (e.v.x * sy + e.v.z * cy) / sp2, fx = (e.v.x * cy - e.v.z * sy) / sp2, g2 = e.gp * 2 * Math.PI, slam = K.heavy || K.cast || e.atk > 0 || e.st === 'roar', chg = e.kind === 'boss' && e.atk === 2 && e.st === 'strike', bow = K.bow, br = Math.sin(T * 1.7), tw = Math.sin(T * .9) * Math.sin(T * 2.3);
+  // Small attention shifts between actions; never compete with authored combat/idle clips.
+  const calm = (e.st === 'idle' || e.st === 'alert') ? (1 - m) * (1 - xw) : 0;
+  const look = calm * Math.sin(T * .71) * Math.sin(T * .31), balance = calm * Math.sin(T * .83);
   // body
-  const lunge = bow ? 0 : H * .16 - w * .07; b.hips.position.set(Math.sin(g2) * .022 * m + sp.px * .12, RB.hips[2] - .035 - Math.cos(g2 * 2) * .014 * m - w * .05 - H * (slam ? .12 : .07) - Math.abs(sp.kn) * .16 - st * .06, .03 + lunge + sp.pz * .14);
+  const lunge = bow ? 0 : H * .16 - w * .07; b.hips.position.set(Math.sin(g2) * .022 * m + sp.px * .12 + balance * .012, RB.hips[2] - .035 - Math.cos(g2 * 2) * .014 * m - w * .05 - H * (slam ? .12 : .07) - Math.abs(sp.kn) * .16 - st * .06, .03 + lunge + sp.pz * .14);
   const tY = bow ? Math.max(w, H * .8) * .95 : slam ? 0 : w * -.62 + H * .75;
   const ho = e.ho ||= [0, 0, 0], he = 1 - Math.exp(-dt * 11); for (let i = 0; i < 3; i++) ho[i] += ((X?.hip ? X.hip[i] * xw : 0) - ho[i]) * he; b.hips.position.x += ho[0]; b.hips.position.y += ho[1]; b.hips.position.z += ho[2]; if (X?.feet) { e.fp = X.feet; e.fs = X.sit; } e.fw = (e.fw || 0) + ((X?.feet ? xw : 0) - (e.fw || 0)) * he; const fw = e.fw > .004 ? e.fw : 0;
   set('hips', .05 + m * .07 * fz + H * .12, tY * .35 + Math.sin(g2) * .07 * m, Math.cos(g2) * .035 * m); set('spine', .05 + H * .2 - w * (slam ? .22 : .06) + sp.cx * .45, tY * .3 + sp.cy * .4, sp.cz * .4 - Math.cos(g2) * .03 * m); set('chest', .1 + br * .012 + H * .26 - w * (slam ? .22 : .05) + sp.cx * .6 + sp.kn * .3, tY * .5 - Math.sin(g2) * .1 * m + sp.cy * .7, sp.cz * .6 + (bow ? 0 : slam ? 0 : w * -.1 + H * .08));
-  set('neck', .02 - H * .15 + sp.hx * .35, -tY * .45 + sp.hy * .4, sp.hz * .4 + tw * .03); set('head', -.12 - H * .25 - m * .05 + (slam ? w * -.12 : 0) + sp.hx * .7, -tY * .55 + tw * .1 + sp.hy * .7, sp.hz * .7 + Math.sin(T * .6) * .06, 1 - Math.exp(-dt * 10)); set('jaw', .06 + w * .3 + H * .42 + Math.max(0, Math.abs(sp.hx) - .05) * .8 + Math.max(0, Math.sin(T * 11)) * .025, 0, sp.hz * .15);
+  set('neck', .02 - H * .15 + sp.hx * .35, -tY * .45 + sp.hy * .4, sp.hz * .4 + tw * .03); set('head', -.12 - H * .25 - m * .05 + (slam ? w * -.12 : 0) + sp.hx * .7, -tY * .55 + tw * .1 + sp.hy * .7 + look * .12, sp.hz * .7 + Math.sin(T * .6) * .06 + balance * .025, 1 - Math.exp(-dt * 10)); set('jaw', .06 + w * .3 + H * .42 + Math.max(0, Math.abs(sp.hx) - .05) * .8 + Math.max(0, Math.sin(T * 11)) * .025, 0, sp.hz * .15);
   // arms. right hand: weapon
   if (K.cast) { const a = -.3 - w * .55 - H * .5, l = -1.2 - w * .35 + H * .45; set('cR', 0, 0, -w * .15); set('uR', a, 0, -.2 - w * .12); set('lR', a * 0 + l, 0, 0); set('hR', -1.42 - a - l + H * .12 - w * .15, 0, .05); set('cL', 0, 0, w * .15); set('uL', -.45 - w * 1.15 - H * .95, -.25 + w * .3, .18 + w * .5 - H * .2); set('lL', -.95 + w * .15 + H * .75, 0, 0); set('hL', -.25 - w * .5 - H * .5, 0, 0); }
   else if (bow) { const A = Math.max(w, hit, rec * .8), dr = w * (1 - hit); set('cL', 0, 0, A * .05); set('uL', -.3 - A * 1.25, 0, .16 + A * .55); set('lL', -.55 + A * .5, 0, 0); set('hL', 0, 0, 0); set('cR', 0, 0, -dr * .12); set('uR', -.35 - A * 1.1, A * .35, -.16 - dr * 1.0); set('lR', -.6 - dr * 1.65, 0, 0); set('hR', 0, 0, 0); }
@@ -172,8 +200,12 @@ function poseHuman(e, dt) {
   // feet: each stays put while it carries weight, then lifts and swings through
   const A = .29 * stride / K.scale * (K.cast ? .6 : 1); for (const [R, s, o] of [['R', -1, 0], ['L', 1, .5]]) { const p = (e.gp + o) % 1; let q, y = 0, pi = 0; if (p < .6) { q = 1 - p / .6 * 2; pi = p > .45 ? (p - .45) * 2.4 : 0; } else { const u = (p - .6) / .4; q = -1 + 2 * ss(0, 1, u); y = Math.sin(u * Math.PI) * (R === 'R' ? .075 : .115); pi = (1 - u) * .36 - ss(.6, 1, u) * .2; } const base = (s > 0 ? .13 : -.12) * (K.cast ? .3 : 1), ls = !bow && s > 0 ? H * .2 : 0; const F = fw && e.fp?.[R], lx = s * (.105 + (bow ? .02 : 0)) + q * A * fx * m, ly = .058 + (y + Math.max(0, pi) * .06) * m, lz = base * (1 - m * .8) + ls + q * A * fz * m + .02, lp = pi * m * (fz < -.2 ? -.5 : 1); if (F) { const up = e.fs ? Math.sin(fw * Math.PI) * .03 : 0; leg(e, R, lx + (F[0] - lx) * fw, ly + (F[1] - ly) * fw + up, lz + (F[2] - lz) * fw, lp + (F[3] - lp) * fw); } else leg(e, R, lx, ly, lz, lp); }
   if (X) { if (X.up) { const h = -X.up; b.uR.rotation.x += h * 1.6 * xw; b.lR.rotation.x += h * 2.2 * xw; b.hR.rotation.x -= h * 3.8 * xw; } if (X.R) reach(e, 'R', X.R, xw, X.aim); if (X.L) reach(e, 'L', X.L, xw); }
-  // cloth follows late
-  const th = (R, s) => { if (!b['k' + R]) return; if (K.cast) { E(b['k' + R], b['t' + R].rotation.x * .4 - .02 + Math.sin(T * 1.6 + s) * .02, 0, s * .03, 1 - Math.exp(-dt * 7)); return; } E(b['k' + R], b['t' + R].rotation.x * .62 + .12 + Math.sin(T * 2.1 + s) * .02, 0, s * (.06 + Math.abs(b['t' + R].rotation.x) * .06), 1 - Math.exp(-dt * 9)); }; th('R', -1); th('L', 1); E(b.kc, .02 + m * .12 + sp.cx * -.4, Math.sin(T * 1.3) * .02, sp.cz * -.3, 1 - Math.exp(-dt * 6)); E(b.kh, b.head.rotation.x * -.25, b.head.rotation.y * -.2, 0, 1 - Math.exp(-dt * 8));
+  // Cloth follows the body with damped rotational drag; wrap yaw across 2*pi.
+  const prevYaw = e.clothYaw ?? e.yaw, dy = Math.atan2(Math.sin(e.yaw - prevYaw), Math.cos(e.yaw - prevYaw));
+  e.clothYaw = e.yaw;
+  const drag = Math.max(-.16, Math.min(.16, -dy / Math.max(dt, .016) * .045));
+  const sway = e.clothSway = (e.clothSway || 0) + (drag - (e.clothSway || 0)) * (1 - Math.exp(-dt * 7));
+  const th = (R, s) => { if (!b['k' + R]) return; if (K.cast) { E(b['k' + R], b['t' + R].rotation.x * .4 - .02 + Math.sin(T * 1.6 + s) * .02, sway * .5, s * .03, 1 - Math.exp(-dt * 7)); return; } E(b['k' + R], b['t' + R].rotation.x * .62 + .12 + Math.sin(T * 2.1 + s) * .02, sway * .38, s * (.06 + Math.abs(b['t' + R].rotation.x) * .06), 1 - Math.exp(-dt * 9)); }; th('R', -1); th('L', 1); E(b.kc, .02 + m * .12 + sp.cx * -.4, Math.sin(T * 1.3) * .02 + sway, sp.cz * -.3, 1 - Math.exp(-dt * 6)); E(b.kh, b.head.rotation.x * -.25, b.head.rotation.y * -.2, 0, 1 - Math.exp(-dt * 8));
 }
 const SUB = new Set(['fR', 'gR', 'qR', 'fL', 'gL', 'qL', 'oR', 'oL', 'kc', 'kh', 'kR', 'kL', 'spine']);
 export function sever(e, name, dir, scene, force = 1) { // an arm comes off and falls on its own

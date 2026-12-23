@@ -8,8 +8,15 @@ export let TEX = null; const live = new Set(); // swap textures under every mate
 export const setTex = t => { const old = TEX; TEX = t; for (const m of live) { m.own.uA.value = t[m.tex].a; m.own.uB.value = t[m.tex].b; if (m.own.uDA) { m.own.uDA.value = t.carved.a; m.own.uDB.value = t.carved.b; } } if (old) for (const k in old) old[k].rt.dispose(); };
 // how many times each scan repeats per unit of texture space (three metres on walls and floors, one on carved pieces)
 export const TILE = { wall: 1.2, floor: 1, cobble: 1.25, vault: 1.5, drum: 1.35, carved: .5, wood: .6 };
-const VH = `varying vec2 vT; varying vec3 vWP; uniform float uTile;`;
+const VH = `varying vec2 vT; varying vec3 vWP; uniform float uTile;
+#ifdef ENEMY_FINISH
+ varying vec3 vEnemyRest;
+#endif
+`;
 const FH = /* glsl */`varying vec2 vT; varying vec3 vWP;
+#ifdef ENEMY_FINISH
+ varying vec3 vEnemyRest; uniform float uEnemySeed;
+#endif
 uniform sampler2D uA,uB,uL0,uL1,uL2,uGD; uniform float uLB,uGI,uTime,uWet,uPom,uDepth,uRust; uniform vec3 uWall; uniform float uDet,uPsh; uniform sampler2D uDA,uDB,uC; uniform float uFlip; float gMet=0.; uniform vec4 uT1,uT2,uT3; vec2 gDx,gDy,gDet=vec2(0);
 float hs(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float ns(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+1.),f.x),f.y);}
@@ -101,6 +108,37 @@ const SURF = /* glsl */`
    gWater=.94; alb=vec3(.020,.026,.018)+.02*smoothstep(.55,.8,ns(vWP.xz*1.3+uTime*.05));
   #endif
  #endif
+ #ifdef ENEMY_FINISH
+  // Bind-pose coordinates keep grime attached to the sculpt as it moves.
+  { vec2 ep=vec2(vEnemyRest.x+vEnemyRest.z*.61,vEnemyRest.y-vEnemyRest.z*.37)+uEnemySeed*vec2(3.7,6.1);
+    float ePatch=nt(ep*9.)*.68+nt(ep*22.+19.)*.32;
+    float cavity=1.-smoothstep(.35,.83,gB.a);
+    float worn=smoothstep(.58,.92,gB.a)*(1.-smoothstep(.45,.76,ePatch));
+    vec2 fineUV=ep*91.;
+    float fineFade=1.-smoothstep(.45,1.35,max(fwidth(fineUV.x),fwidth(fineUV.y)));
+    float grain=(nt(fineUV)-.5)*fineFade;
+    #ifdef ENEMY_ARMOR
+     float oxide=smoothstep(.46,.80,ePatch+cavity*.20);
+     alb*=mix(vec3(1.03,1.03,1.02),vec3(.76,.67,.58),oxide*.66);
+     alb*=1.+worn*.11+grain*.10;
+     gB.b=clamp(mix(gB.b,.83,oxide*.36)-worn*.10,.10,1.);
+     gDet+=vec2(grain*.045,-grain*.026);
+    #elif defined(ENEMY_BONE)
+     float age=smoothstep(.36,.80,ePatch+cavity*.16);
+     alb*=mix(vec3(1.),vec3(.80,.72,.59),age*.42)*(1.+grain*.07);
+     gB.b=clamp(gB.b+age*.07-worn*.035,.2,1.);
+    #elif defined(ENEMY_CLOTH)
+     float dust=(1.-smoothstep(.22,1.3,vEnemyRest.y))*smoothstep(.27,.74,ePatch);
+     alb=mix(alb,alb*vec3(1.22,1.15,1.02)+vec3(.018,.012,.006),dust*.45);
+     alb*=1.-cavity*.10+grain*.10;
+     gB.b=clamp(gB.b+dust*.13,.24,1.);
+    #elif defined(ENEMY_CHITIN)
+     float shell=smoothstep(.42,.78,ePatch)*(1.-cavity);
+     alb*=mix(vec3(.90,.86,.82),vec3(1.07,1.02,.97),ePatch)*(1.+grain*.06);
+     gB.b=clamp(gB.b-shell*.14,.16,1.);
+    #endif
+  }
+ #endif
  #ifdef CLEAN
   { float l=dot(alb,vec3(.33)); alb=vec3(mix(.55,.92,clamp(l*1.8,0.,1.))); gB.b=mix(.13,.36,gB.b); gB.xy=mix(vec2(.5),gB.xy,.55); gB.a=mix(1.,gB.a,.5); }
  #endif
@@ -172,8 +210,10 @@ const BEGIN = THREE.ShaderChunk.lights_fragment_begin.replace(/(getPointLightInf
 export function surf(tex, o = {}) {
   const m = new THREE.MeshStandardMaterial({ color: o.color ?? 0xffffff, metalness: o.metal ?? 0, roughness: 1, side: o.side ?? THREE.FrontSide, vertexColors: !!o.vc, envMapIntensity: 1 });
   const d = m.defines; if (o.pom) d.POM = 1; if (o.world) d.WORLD = 1; if (o.wet || o.water) d.WET = 1; if (o.water) d.WATER = 1; if (o.vm) d.VM = 1; if (o.clean) d.CLEAN = 1; if (o.plain) d.PLAIN = 1; if (o.skin) d.SKIN = 1; if (o.torn) d.TORN = 1; if (o.body) d.BODY = 1; if (o.web) { d.WEB = 1; m.transparent = true; m.depthWrite = false; }
+  if (o.enemyFinish) { d.ENEMY_FINISH = 1; d[o.enemyFinish] = 1; }
   const x = EXT[tex]; if (x) d.EXT = 1;
   const own = { uA:{value:x ? x.c : TEX[tex].a}, uB:{value:x ? x.n : TEX[tex].b}, uC:{value:x?.r}, uFlip:{value:x?.flip ?? 1}, uTile:{value:x ? 1 : TILE[tex] ?? 1}, uDepth:{value:o.plain || o.pom || 0}, uRust:{value:o.metal && !o.clean && !o.plain ? 1 : 0} };
+  if (o.enemyFinish) own.uEnemySeed = { value: o.enemySeed ?? 0 };
   if (['wall', 'floor', 'cobble', 'carved', 'vault', 'drum'].includes(tex) && !o.vm) { d.DET = 1; own.uDA = { value: TEX.carved.a }; own.uDB = { value: TEX.carved.b }; } // grain of raw stone up close
   if (o.skin) Object.assign(own, o.skin); if (o.body) Object.assign(own, o.body);
   if (o.wall) own.uWall = { value: o.wall };
@@ -186,7 +226,7 @@ export function surf(tex, o = {}) {
       #ifdef USE_INSTANCING
        wp_=instanceMatrix*wp_;
       #endif
-      vWP=(modelMatrix*wp_).xyz; vT=uv*uTile; ${o.skin ? 'vSk=aSk;' : ''}${o.body ? 'vRs=position;' : ''}`);
+      vWP=(modelMatrix*wp_).xyz; vT=uv*uTile; ${o.skin ? 'vSk=aSk;' : ''}${o.body ? 'vRs=position;' : ''}${o.enemyFinish ? 'vEnemyRest=position;' : ''}`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FH)
       .replace('#include <map_fragment>', SURF)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor=clamp(mix(gB.b,.065,gWater),.045,1.);`)
