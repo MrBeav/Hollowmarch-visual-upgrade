@@ -43,7 +43,7 @@ function tip(depth) { let i; do i = Math.random() * TIPS.length | 0; while (i ==
 export const trip = {
   async open(depth) { const th = (depth - 1) % 3, l = SHOTS[th]; let i; do i = Math.random() * l.length | 0; while (l.length > 1 && i === lastShot); lastShot = i; const src = new URL(`./shots/${l[i]}.webp`, import.meta.url).href, im = $('tp'); $('th').textContent = THEMES[th].name; $('tf').textContent = `Floor ${depth}`; $('tn2').textContent = ''; $('ts').textContent = ''; this.bar(0); tip(depth); $('trip').classList.remove('out'); $('trip').hidden = false; this.t = performance.now();
     if (im.src !== src) { im.src = src; } im.classList.remove('in'); await Promise.race([im.decode().catch(() => {}), nap(900)]); im.classList.add('in'); clearInterval(timer); timer = setInterval(() => tip(depth), 6500); await nap(60); },
-  bar(f, text) { $('tb').style.transform = `scaleX(${f})`; if (text) $('ts').textContent = text; },
+  bar(f, text) { $('tb').style.transform = `scaleX(${f})`; $('tripProgress').setAttribute('aria-valuenow', Math.round(Math.max(0, Math.min(1, f)) * 100)); if (text) $('ts').textContent = text; },
   // stay long enough to read the tip, then fade
   async close(min) { this.bar(1, 'Ready'); await nap(Math.max(0, min - (performance.now() - this.t))); clearInterval(timer); if (!calm.matches) { $('trip').classList.add('out'); await nap(320); } $('trip').hidden = true; },
   // the browser only hands over the mouse after a click, so ask for one if it was let go
