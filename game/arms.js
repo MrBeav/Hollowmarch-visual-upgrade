@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ARM } from './assets.js';
 import { surf } from './materials.js';
 const V3 = THREE.Vector3, Q = THREE.Quaternion, M4 = THREE.Matrix4, FING = ['thumb', 'index', 'middle', 'ring', 'little'], HANDCUTS = [0, 3, 6, 7, 9, 12]; // cuts that sit on the hand itself
+const FINGER_FLEX={thumb:.18,index:.45,middle:.76,ring:.95,little:1.0};
 const lerp = (a, b, t) => a + (b - a) * t, basis = (x, y) => { const z = new V3().crossVectors(x, y).normalize(); return new Q().setFromRotationMatrix(new M4().makeBasis(x, new V3().crossVectors(z, x), z)); };
 function buffers(p, flip) {
   const o = ARM.o, b = ARM.b, F = (at, n) => new Float32Array(b.slice(o + at, o + at + n * 4)), g = new THREE.BufferGeometry(), pos = F(p.pos, p.nv * 3), nor = new Int16Array(b.slice(o + p.nor, o + p.nor + p.nv * 8)), idx = new Uint32Array(b.slice(o + p.idx, o + p.idx + p.ni * 4));
@@ -29,7 +30,7 @@ export class Arm {
   }
   hold(r) { const [a, b] = this.grips, t = (r - a.r) / (b.r - a.r); this.gc = a.c.clone().lerp(b.c, t); this.gd = a.d.clone().lerp(b.d, t).normalize(); this.ga = this.a.clone().addScaledVector(this.gd, -this.a.dot(this.gd)).normalize(); this.qH = basis(this.gd, this.ga).invert(); this.A = Object.fromEntries(FING.map(f => [f, a.A[f].map((v, i) => lerp(v, b.A[f][i], t))])); this.pose(); }
   // a: extra curl, positive tightens
-  pose(k = 0) { const q = new Q(); for (const f of FING) { const v = this.A[f]; for (let i = 0; i < 3; i++) { const b = this.b[f + (i + 1)]; b.quaternion.setFromAxisAngle(this.axes[f], v[i] + k * (i ? .05 : .025)); if (!i) { b.quaternion.premultiply(q.setFromAxisAngle(f === 'thumb' ? this.aA : this.nA, v[3] || 0)); if (v[4]) b.quaternion.premultiply(q.setFromAxisAngle(this.nA, v[4])); } } } }
+  pose(k = 0, flex = 0) { const q = new Q(); for (const f of FING) { const v = this.A[f], individual = FINGER_FLEX[f]; for (let i = 0; i < 3; i++) { const b = this.b[f + (i + 1)]; b.quaternion.setFromAxisAngle(this.axes[f], v[i] + k * (i ? .05 : .025) + flex*individual*(i===0?.017:.038)); if (!i) { b.quaternion.premultiply(q.setFromAxisAngle(f === 'thumb' ? this.aA : this.nA, v[3] || 0)); if (v[4]) b.quaternion.premultiply(q.setFromAxisAngle(this.nA, v[4])); } } } }
   // place the hand on a grip: G where the handle is, Y along it toward the thumb, X where the weapon would like its edge. Returns where the edge ended up.
   solve(G, Y, X) {
     const S = this.S2 ||= new V3(), T = new V3(), e = this.elbow, w = this.wrist, A = this.A2 ||= new V3(), H = this.H ||= new Q(), d = new V3(), n = new V3(), p = new V3(); 

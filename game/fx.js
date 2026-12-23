@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { U } from './materials.js';
 const NS = `float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}float n(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}float fb(vec2 p){return n(p)*.5+n(p*2.1+3.)*.3+n(p*4.3+7.)*.2;}`;
 export class Flames {
-  constructor(max = 140) { const q = new THREE.PlaneGeometry(1, 1), g = this.g = new THREE.InstancedBufferGeometry(); g.index = q.index; g.attributes.position = q.attributes.position; g.attributes.uv = q.attributes.uv; this.a = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4); g.setAttribute('f', this.a); this.uc = { value: new THREE.Color(1, .5, .2) };
-    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: U.uTime, c: this.uc }, vertexShader: `attribute vec4 f;varying vec2 v;varying float s;void main(){v=uv;s=f.x*3.1+f.z*7.7;vec4 m=viewMatrix*vec4(f.xyz,1.);vec3 up=normalize((viewMatrix*vec4(0,1,0,0)).xyz);vec3 side=cross(up,-m.xyz);vec3 r=dot(side,side)>.00001?normalize(side):vec3(1.,0.,0.);m.xyz+=(r*position.x*.48+up*(position.y+.36)*.78)*f.w;gl_Position=projectionMatrix*m;}`,
+  constructor(max = 140) { const q = new THREE.PlaneGeometry(1, 1), g = this.g = new THREE.InstancedBufferGeometry(); g.index = q.index; g.attributes.position = q.attributes.position; g.attributes.uv = q.attributes.uv; this.a = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4); g.setAttribute('f', this.a); this.uc = { value: new THREE.Color(1, .5, .2) }; this.handPos={value:new THREE.Vector3(0,-100,0)};this.handWind={value:new THREE.Vector3()};
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: U.uTime, c: this.uc, uHandPos:this.handPos,uHandWind:this.handWind }, vertexShader: `attribute vec4 f;uniform vec3 uHandPos,uHandWind;varying vec2 v;varying float s;void main(){v=uv;s=f.x*3.1+f.z*7.7;vec4 m=viewMatrix*vec4(f.xyz,1.);vec3 up=normalize((viewMatrix*vec4(0,1,0,0)).xyz);vec3 side=cross(up,-m.xyz);vec3 r=dot(side,side)>.00001?normalize(side):vec3(1.,0.,0.);m.xyz+=(r*position.x*.48+up*(position.y+.36)*.78)*f.w;float held=1.-step(.025,distance(f.xyz,uHandPos));m.xyz+=(viewMatrix*vec4(uHandWind,0.)).xyz*held*uv.y*uv.y;gl_Position=projectionMatrix*m;}`,
       fragmentShader: `uniform float uTime;uniform vec3 c;varying vec2 v;varying float s;${NS}void main(){vec2 p=v-vec2(.5,0.);float t=uTime*1.7+s;
       // Rising turbulent ribbons split and rejoin as the flame stretches upward.
       float y=p.y,breath=.94+.10*sin(t*2.3)+.06*sin(t*4.9);
@@ -23,7 +23,7 @@ export class Flames {
       vec3 hot=mix(c,vec3(1.,.87,.62),.58)*core*15.5;
       vec3 blue=vec3(.10,.22,.75)*body*(1.-smoothstep(.035,.15,y))*.65;
       gl_FragColor=vec4(mantle+hot+blue,1.);}` })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 5; }
-  set(list, color) { list.forEach((f, i) => this.a.setXYZW(i, ...f)); this.g.instanceCount = list.length; this.a.needsUpdate = true; this.uc.value.setRGB(...color); }
+  set(list, color) { this.handPos.value.set(0,-100,0);this.handWind.value.set(0,0,0);list.forEach((f, i) => this.a.setXYZW(i, ...f)); this.g.instanceCount = list.length; this.a.needsUpdate = true; this.uc.value.setRGB(...color); }
 }
 export class Dust {
   constructor(n=900) {

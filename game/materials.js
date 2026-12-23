@@ -65,6 +65,9 @@ const SURF = /* glsl */`
  #endif
  vec3 alb=gA.rgb;
  #ifdef SKIN
+ // Fine pore variation in the original UV space, faded before it can alias.
+ { vec2 poreUv=vT*410.;float fade=1.-smoothstep(.35,1.25,max(fwidth(poreUv.x),fwidth(poreUv.y)));float pore=(nt(poreUv)-.5)*fade;
+   alb*=1.+pore*.055;gB.b=clamp(gB.b+pore*.085,.12,1.);gDet+=vec2(pore*.024,-pore*.018); }
  { int wi=int(texture2D(uWid,vT).r*255./16.+.5); vec2 c=uCut[clamp(wi,0,15)]; int fi=int(vSk.x*8.+.5); float lost=uLost[clamp(fi,0,7)];
    if(c.x*step(1.,float(wi))+lost+uStump>.001){ vec3 w=textureGrad(uWnd,vT,gDx,gDy).rgb; float op=c.x*step(1.,float(wi)),core=smoothstep(.3,.72,w.b)*op,br=smoothstep(.02,.25,w.b)*op;
    vec2 e=vec2(1./2048.,0.); gDet+=-vec2(textureGrad(uWnd,vT+e,gDx,gDy).r-textureGrad(uWnd,vT-e,gDx,gDy).r,textureGrad(uWnd,vT+e.yx,gDx,gDy).r-textureGrad(uWnd,vT-e.yx,gDx,gDy).r)*2.2*op;
