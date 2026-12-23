@@ -111,15 +111,31 @@ export class Post {
     this.blur = mk(/* glsl */`uniform sampler2D t,tD;uniform vec2 px;uniform float uN,uF;float ld(vec2 u){float z=textureLod(tD,u,0.).x;return uN*uF/(uF-z*(uF-uN));}
       void main(){float d0=ld(vUv),W=0.,T=0.,A=0.;vec3 c=vec3(0);for(int y=-2;y<2;y++)for(int x=-2;x<2;x++){vec2 u=vUv+(vec2(x,y)+.5)*px;vec4 s=textureLod(t,u,0.);float w=1./(.02+abs(ld(u)-d0)/d0*4.);W+=w;c+=s.rgb*w;T+=floor(s.a)/63.*w;A+=fract(s.a)/.98*w;}
       gl_FragColor=vec4(c/W,floor(T/W*63.+.5)+clamp(A/W,0.,1.)*.98);}`, { t:u(null), tD:u(null), px:u(new THREE.Vector2()), uN:u(.05), uF:u(60) });
-    this.mix = mk(/* glsl */`uniform mat4 uIP,uP;uniform vec3 uUp;uniform float uTime,uFr;uniform sampler2D t,tF,tD;uniform vec2 px;uniform float uN,uF;float ld(float z){return uN*uF/(uF-z*(uF-uN));}
+    this.mix = mk(/* glsl */`uniform mat4 uIP,uP,uCW;uniform vec3 uUp;uniform float uTime,uFr;uniform sampler2D t,tF,tD;uniform vec2 px;uniform float uN,uF;float ld(float z){return uN*uF/(uF-z*(uF-uN));}
       #ifdef SSR
       vec3 vp(vec2 u){vec4 p=uIP*vec4(vec3(u,textureLod(tD,u,0.).x)*2.-1.,1.);return p.xyz/p.w;}
-      vec3 mirror(vec3 c,float k){vec3 P=vp(vUv),V=normalize(P);vec3 N=normalize(uUp+vec3(sin(P.x*9.+uTime*1.3),0.,cos(P.z*8.-uTime*1.1))*.006);vec3 R=reflect(V,N);float F=clamp((.05+.95*pow(1.-max(dot(-V,N),0.),5.))*2.,0.,.9);
+      vec3 mirror(vec3 c,float k){
+       vec3 P=vp(vUv),V=normalize(P);vec3 wp=(uCW*vec4(P,1.)).xyz;
+       // The ripple is fixed to the pool in world coordinates; it no longer follows the camera.
+       vec2 q=wp.xz;
+       float h1=sin(dot(q,vec2(8.1,5.4))-uTime*1.8),h2=cos(dot(q,vec2(-4.2,10.1))+uTime*1.25);
+       vec3 nw=normalize(vec3(h1*.010+h2*.005,1.,h1*.006-h2*.009));
+       vec3 N=normalize(transpose(mat3(uCW))*nw);vec3 R=reflect(V,N);
+       float fresnel=.024+.976*pow(1.-clamp(dot(-V,N),0.,1.),5.);
+       float F=clamp(fresnel*1.25,0.,.92);
+       P+=N*.035;
        float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+uFr*.618034),s=.12*(.8+.4*j),pr=0.;vec3 hit=vec3(0);float ok=0.;
        for(int i=0;i<34;i++){vec3 q=P+R*s;if(q.z>-.06)break;vec4 h=uP*vec4(q,1.);vec2 u=h.xy/h.w*.5+.5;if(u.x<0.||u.y<0.||u.x>1.||u.y>1.)break;float sz=vp(u).z,dz=sz-q.z;if(sz>-1.05)dz=-1.;
         if(dz>0.&&dz<.35+s*.18){float a=pr,b=s;for(int m=0;m<5;m++){float w=(a+b)*.5;vec3 g=P+R*w;vec4 e=uP*vec4(g,1.);vec2 v=e.xy/e.w*.5+.5;if(vp(v).z>g.z)b=w;else a=w;u=v;}
-         vec2 e=smoothstep(vec2(0.),vec2(.12),u)*smoothstep(vec2(1.),vec2(.88),u);ok=e.x*e.y;hit=min(textureLod(t,u,0.).rgb,vec3(3.5));break;}pr=s;s*=1.17;s+=.05;}
-       return c+hit*F*ok*k;}
+         vec2 e=smoothstep(vec2(0.),vec2(.12),u)*(1.-smoothstep(vec2(.88),vec2(1.),u));ok=e.x*e.y;
+         // Wider reflections near damp pool edges; taps are depth-aware so they don't pull foreground objects into the reflection.
+         vec2 ts=1./vec2(textureSize(t,0));float rad=mix(3.2,.65,smoothstep(.15,.86,k))*(1.+min(s*.035,.55));
+         vec3 avg=textureLod(t,u,0.).rgb*4.;float sum=4.,z0=vp(u).z;
+         for(int tap=0;tap<4;tap++){vec2 axis=tap==0?vec2(1.,0.):tap==1?vec2(-1.,0.):tap==2?vec2(0.,1.):vec2(0.,-1.);
+          vec2 v=clamp(u+axis*ts*rad,vec2(0.),vec2(1.));float wt=1./(1.+abs(vp(v).z-z0)*10.);
+          avg+=textureLod(t,v,0.).rgb*wt;sum+=wt;}
+         hit=min(avg/sum,vec3(6.));ok*=1.-smoothstep(22.,42.,s);break;}pr=s;s*=1.17;s+=.05;}
+       float weight=F*ok*k;return c*(1.-weight*.40)+hit*weight;}
       #endif
       void main(){vec4 c=textureLod(t,vUv,0.);
        #ifdef SSR
@@ -127,7 +143,7 @@ export class Post {
        #endif
        float d0=ld(textureLod(tD,vUv,0.).x),W=0.,T=0.,A=0.;vec3 f=vec3(0);vec2 b=floor(vUv/px-.5);vec2 fr=vUv/px-.5-b;
        for(int y=0;y<2;y++)for(int x=0;x<2;x++){vec2 o=vec2(x,y),u=(b+o+.5)*px;vec4 s=textureLod(tF,u,0.);float w=(x==0?1.-fr.x:fr.x)*(y==0?1.-fr.y:fr.y)+.001;w/=.02+abs(ld(textureLod(tD,u,0.).x)-d0)/d0;W+=w;f+=s.rgb*w;T+=floor(s.a)/63.*w;A+=fract(s.a)/.98*w;}
-       A=mix(A/W,1.,smoothstep(1.5,6.,dot(c.rgb,vec3(.33))));gl_FragColor=vec4(min(c.rgb*A*(T/W)+f/W,vec3(60.)),1.);}`, { t:u(null), tF:u(null), tD:u(null), px:u(new THREE.Vector2()), uN:u(.05), uF:u(60), uIP:this.fx.uIP, uP:this.fx.uP, uUp:u(new THREE.Vector3()), uTime:U.uTime, uFr:this.fx.uFr });
+       A=mix(A/W,1.,smoothstep(1.5,6.,dot(c.rgb,vec3(.33))));gl_FragColor=vec4(min(c.rgb*A*(T/W)+f/W,vec3(60.)),1.);}`, { t:u(null), tF:u(null), tD:u(null), px:u(new THREE.Vector2()), uN:u(.05), uF:u(60), uIP:this.fx.uIP, uP:this.fx.uP, uCW:this.fx.uCW, uUp:u(new THREE.Vector3()), uTime:U.uTime, uFr:this.fx.uFr });
     // smoother edges: each frame looks from a slightly different spot, and is blended with what the last frames saw there
     this.taa = mk(/* glsl */`uniform sampler2D t,tH,tD;uniform mat4 uIP,uRe;uniform vec2 px,uJ;uniform float uN,uF,uK;
       vec3 tY(vec3 c){c=c/(1.+max(c.r,max(c.g,c.b)));return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25)));}
@@ -174,11 +190,11 @@ export class Post {
   floor(W, G) { const d = new Uint8Array(G * G); for (let i = 0; i < d.length; i++) d[i] = W.wallOcc[i] ? 255 : 0; this.gu.tO.value?.dispose(); const t = this.gu.tO.value = new THREE.DataTexture(d, G, G, THREE.RedFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true; this.gu.uSz.value = 1 / U.uGI.value;
     // Town cutscenes keep their existing atmosphere. Dispose the previous floor texture.
     if(this.fx.uAtmos.value!==this.white)this.fx.uAtmos.value.dispose();
-    this.fx.uAtmos.value=this.white;this.fx.uAtmosOn.value=0;
+    this.fx.uAtmos.value=this.white;this.fx.uAtmosOn.value=0;U.uGround.value=null;U.uGroundOn.value=0;
     if(W.F&&W.rooms&&W.isOpen){
       const {size,data}=atmosphereField(W,W.F.N,3), a=new THREE.DataTexture(data,size,size,THREE.RGBAFormat);
       a.minFilter=a.magFilter=THREE.LinearFilter;a.unpackAlignment=1;a.needsUpdate=true;
-      this.fx.uAtmos.value=a;this.fx.uAtmosOn.value=1;
+      this.fx.uAtmos.value=a;this.fx.uAtmosOn.value=1;U.uGround.value=a;U.uGroundOn.value=1;
       const tint=W.th.look===1?[.77,1.04,1.02]:W.th.look===2?[.84,.91,1.10]:[1.11,.91,.78];
       this.fx.uAtmosTint.value.set(...tint);
     }

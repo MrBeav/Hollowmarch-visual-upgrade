@@ -2,7 +2,7 @@
 // and light read from a baked grid, so a hundred torches cost the same as one.
 import * as THREE from 'three';
 const speck = () => { const d = new Uint8Array(65536); let s = 77; for (let i = 0; i < d.length; i++) { s = Math.imul(s ^ s >>> 15, s | 1); s ^= s + Math.imul(s ^ s >>> 7, s | 61); d[i] = Math.imul(s ^ i * 2654435761, 1597334677) >>> 24; } const t = new THREE.DataTexture(d, 256, 256, THREE.RedFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; return t; };
-export const U = { uDraft:{value:new THREE.Vector4(0,0,0,-100)}, uNz:{value:speck()}, uL0:{value:null}, uL1:{value:null}, uL2:{value:null}, uGD:{value:null}, uLB:{value:1}, uGI:{value:1}, uTime:{value:0}, uWall:{value:new THREE.Color(1,1,1)}, uWet:{value:.5}, uPom:{value:1}, uDet:{value:0}, uPsh:{value:0}, uT1:{value:new THREE.Vector4()}, uT2:{value:new THREE.Vector4()}, uT3:{value:new THREE.Vector4()} };
+export const U = { uDraft:{value:new THREE.Vector4(0,0,0,-100)}, uNz:{value:speck()}, uL0:{value:null}, uL1:{value:null}, uL2:{value:null}, uGD:{value:null}, uLB:{value:1}, uGI:{value:1}, uTime:{value:0}, uWall:{value:new THREE.Color(1,1,1)}, uWet:{value:.5}, uGround:{value:null}, uGroundOn:{value:0}, uPom:{value:1}, uDet:{value:0}, uPsh:{value:0}, uT1:{value:new THREE.Vector4()}, uT2:{value:new THREE.Vector4()}, uT3:{value:new THREE.Vector4()} };
 export const EXT = {}; // scanned materials and gear, filled in by assets.js
 export let TEX = null; const live = new Set(); // swap textures under every material without rebuilding them
 export const setTex = t => { const old = TEX; TEX = t; for (const m of live) { m.own.uA.value = t[m.tex].a; m.own.uB.value = t[m.tex].b; if (m.own.uDA) { m.own.uDA.value = t.carved.a; m.own.uDB.value = t.carved.b; } } if (old) for (const k in old) old[k].rt.dispose(); };
@@ -34,7 +34,20 @@ mat3 cot(vec3 N,vec3 p,vec2 uv){vec3 a=dFdx(p),b=dFdy(p);vec2 c=dFdx(uv),d=dFdy(
 #ifdef BODY
  uniform vec4 uGash[10]; uniform float uDry[10]; varying vec3 vRs;
 #endif
-vec2 gUv; vec4 gA,gB; float gWater=0.; mat3 gTB; vec4 gAmb;
+vec2 gUv; vec4 gA,gB; float gWater=0.,gOxide=0.; mat3 gTB; vec4 gAmb;
+#if defined(WORLD) || defined(ARCH_FINISH)
+ uniform sampler2D uGround;uniform float uGroundOn;
+ // Project along the actual surface, avoiding directional stretching of world-space dirt.
+ float triGrain(vec3 p,vec3 n){
+  vec3 b=abs(n);b*=b;b*=b;b/=max(dot(b,vec3(1.)),.0001);
+  return nt(p.zy)*b.x+nt(p.xz)*b.y+nt(p.xy)*b.z;
+ }
+ float localFloor(vec3 p,vec3 n){
+  if(uGroundOn<.5)return 0.;
+  vec4 f=textureLod(uGround,(p.xz+n.xz*.38)*uGI,0.);
+  return f.a>.25?f.g*14.-10.:0.;
+ }
+#endif
 `;
 const SURF = /* glsl */`
 
@@ -48,9 +61,9 @@ const SURF = /* glsl */`
  { vec3 N0=normalize(vNormal)*(gl_FrontFacing?1.:-1.); gTB=cot(N0,-vViewPosition,vT); gUv=vT; vec2 ddx=dFdx(vT)*uLB,ddy=dFdy(vT)*uLB;
  #ifdef POM
   float vd=length(vViewPosition), fade=(1.-smoothstep(7.,13.,vd))*uPom;
-  if(fade>.01){ vec3 V=normalize(normalize(vViewPosition)*gTB); float nl=mix(26.,9.,clamp(abs(V.z),0.,1.))*mix(1.,.45,smoothstep(3.,12.,vd));
+  if(fade>.01){ vec3 V=normalize(normalize(vViewPosition)*gTB); float nl=mix(mix(26.,40.,uPsh),mix(9.,13.,uPsh),clamp(abs(V.z),0.,1.))*mix(1.,.45,smoothstep(3.,12.,vd));
    vec2 dl=-V.xy/max(abs(V.z),.22)*uDepth*fade/nl; float st=1./nl,ly=0.,hp=0.,hc=1.-textureGrad(uA,gUv,ddx,ddy).a;
-   for(int i=0;i<27;i++){ if(ly>=hc)break; hp=hc-ly; gUv+=dl; ly+=st; hc=1.-textureGrad(uA,gUv,ddx,ddy).a; }
+   for(int i=0;i<41;i++){ if(ly>=hc)break; hp=hc-ly; gUv+=dl; ly+=st; hc=1.-textureGrad(uA,gUv,ddx,ddy).a; }
    float af=ly-hc; gUv-=dl*clamp(af/max(af+hp,1e-4),0.,1.); }
  #endif
   gDx=ddx; gDy=ddy;
@@ -88,15 +101,17 @@ const SURF = /* glsl */`
   alb*=uWall*mix(.72,1.25,mac)*(vWP.y<-.4?exp((vWP.y+.4)*.42):1.);
   vec3 worldN=inverseTransformDirection(normalize(vNormal),viewMatrix);
   float up_=abs(worldN.y),wl=1.-smoothstep(.3,.7,up_),al=vWP.x+vWP.z;
-  float jo=1.-smoothstep(.30,.62,gA.a), baseDamp=(1.-smoothstep(.0,1.1,vWP.y+nt(vWP.xz*2.+vWP.y)*.5-.25))*wl*uWet;
+  float weatherY=vWP.y;
+  if(uDet>.5)weatherY-=localFloor(vWP,worldN);
+  float jo=1.-smoothstep(.30,.62,gA.a), baseDamp=(1.-smoothstep(.0,1.1,weatherY+nt(vWP.xz*2.+vWP.y)*.5-.25))*wl*uWet;
   alb*=1.-baseDamp*mix(.24,.52,jo);
   float runoff=nt(vec2(al*1.9,vWP.y*.16+3.))*.72+nt(vec2(al*6.5,vWP.y*.5))*.28;
-  float dr=smoothstep(.53,.77,runoff)*wl*uWet*smoothstep(-.3,1.4,vWP.y);
+  float dr=smoothstep(.53,.77,runoff)*wl*uWet*smoothstep(-.3,1.4,weatherY);
   alb*=1.-.57*dr; gB.b=mix(gB.b,.31,dr*.82);
   // Distinct floor identities: wet algae and old flood tide lines, soot-blackened prison stone, ash at the throne.
   if(uThemeLook>.5 && uThemeLook<1.5){
-   float tide=1.-smoothstep(.035,.18,abs(vWP.y-.63-nt(vWP.xz*.38)*.21));
-   float algae=smoothstep(.36,.72,nt(vWP.xz*2.1+vWP.y*.3))*wl*(1.-smoothstep(.12,1.52,vWP.y));
+   float tide=1.-smoothstep(.035,.18,abs(weatherY-.63-nt(vWP.xz*.38)*.21));
+   float algae=smoothstep(.36,.72,nt(vWP.xz*2.1+vWP.y*.3))*wl*(1.-smoothstep(.12,1.52,weatherY));
    alb=mix(alb,alb*vec3(.58,.84,.59),algae*.66); alb=mix(alb,alb*vec3(1.27,1.30,1.08),tide*wl*.38);
    gB.b=mix(gB.b,.25,algae*.63);
   }else if(uThemeLook>1.5 && uThemeLook<2.5){
@@ -123,18 +138,69 @@ const SURF = /* glsl */`
     float fleck=nt(vWP.xz*41.+vWP.y*37.+17.);
     alb*=mix(1.,mix(.72,1.32,fleck),weatherDetail*clamp(mo+salt*.7,0.,1.));
     gDet*=1.+weatherDetail*clamp(mo+salt*.5,0.,1.)*.35;
+    // The scan remains the base. Add coherent pores, crystalline salt and damp mortar response.
+    vec3 wp=vWP*47.;vec3 dp=fwidth(wp);
+    float grainFade=1.-smoothstep(.48,1.5,max(dp.x,max(dp.y,dp.z)));
+    float grains=(triGrain(wp,worldN)-.5)*grainFade;
+    float crustPatch=triGrain(vWP*3.1+vec3(8.,2.,4.),worldN);
+    float cavities=1.-smoothstep(.42,.92,gB.a);
+    float pore=smoothstep(.52,.79,triGrain(vWP*17.+vec3(4.,12.,3.),worldN)+cavities*.18);
+    float damp=clamp(max(baseDamp*.95,dr*.82)+ms*.20,0.,1.);
+    float crust=salt*smoothstep(.34,.67,crustPatch);
+    float exposed=(1.-clamp(mo,0.,1.))*weatherDetail;
+    alb*=1.+exposed*(grains*.16-pore*.12);
+    alb=mix(alb,alb*vec3(1.11,1.08,1.00)+vec3(.012,.011,.009),crust*weatherDetail*.28);
+    gB.b=clamp(mix(gB.b,.40,damp*exposed*.56)+grains*.14*weatherDetail+crust*.09,.16,1.);
+    gDet+=vec2(grains*.05,-grains*.036)*exposed;
+    gB.a=clamp(gB.a-pore*exposed*.035,0.,1.);
    }
   #endif
  #endif
  #ifdef WET
   float wetField=nt(vWP.xz*.42+3.)*.75+nt(vWP.xz*1.7)*.25;
   float flooded=step(.5,uThemeLook)*(1.-step(1.5,uThemeLook));
-  float pw=clamp(smoothstep(.5-flooded*.10,.72,wetField)*uWet,0.,1.); gWater=smoothstep(-.06,.1,pw*1.05-gA.a*.9-.0)*step(.01,pw);
+  float pw=clamp(smoothstep(.5-flooded*.10,.72,wetField)*uWet,0.,1.); 
+  if(uDet>.5){
+    // Small pools collect in scan depressions; rough damp stone borders the waterline.
+    float edgeNoise=(nt(vWP.xz*7.3+19.)-.5)*.095+(nt(vWP.xz*18.4)-.5)*.035;
+    gWater=smoothstep(-.045,.12,pw*1.02-gA.a*.90+edgeNoise)*step(.015,pw);
+  }else gWater=smoothstep(-.06,.1,pw*1.05-gA.a*.9)*step(.01,pw);
   // Preserve stone texture beneath the water film; exposed wet stone has softer reflections.
   alb*=mix(1.,.49,max(gWater,pw*.72)); gB.b=mix(gB.b,.26,max(pw*.95,uWet*.25)*(1.-gWater));
   #ifdef WATER
    gWater=.94; vec3 waterColor=mix(vec3(.020,.026,.018),vec3(.012,.038,.031),flooded); alb=waterColor+.02*smoothstep(.55,.8,ns(vWP.xz*1.3+uTime*.05));
   #endif
+ #endif
+ #ifdef ARCH_FINISH
+  if(uDet>.5){
+    vec3 an=inverseTransformDirection(normalize(vNormal),viewMatrix);
+    float height=max(0.,vWP.y-localFloor(vWP,an));
+    float damp=(1.-smoothstep(.12,1.65,height))*min(1.,uWet);
+    float stain=triGrain(vWP*2.2+vec3(6.,8.,2.),an)*.64+triGrain(vWP*8.3,an)*.36;
+    float cavity=1.-smoothstep(.30,.85,gB.a);
+    vec3 q=vWP*65.;vec3 dq=fwidth(q);float fade=1.-smoothstep(.4,1.3,max(dq.x,max(dq.y,dq.z)));
+    float fine=(triGrain(q,an)-.5)*fade;
+    #ifdef ARCH_WOOD
+      float rot=smoothstep(.45,.79,stain+damp*.18+cavity*.15);
+      alb*=mix(vec3(1.),vec3(.60,.55,.46),rot*.53)*(1.+fine*.12);
+      gB.b=clamp(mix(gB.b,.91,rot*.28)-damp*.07,.25,1.);
+      gDet+=vec2(fine*.032,-fine*.018);
+    #else
+      float oxide=smoothstep(.44,.75,stain+cavity*.21+damp*.20);
+      float rubbed=(1.-oxide)*smoothstep(.50,.92,gB.a);
+      #ifdef ARCH_BRONZE
+       vec3 patina=mix(alb*vec3(.55,.75,.58),vec3(.042,.101,.074),.27);
+       alb=mix(alb,patina,oxide*.58);
+      #else
+       vec3 rust=mix(alb*vec3(.66,.40,.24),vec3(.095,.029,.011),.32);
+       alb=mix(alb,rust,oxide*.63);
+      #endif
+      alb*=1.+rubbed*.08+fine*.12;
+      gB.b=clamp(mix(gB.b,.86,oxide*.54)-rubbed*.11+fine*.10,.12,1.);
+      gOxide=oxide*.72;
+      gDet+=vec2(fine*.042,-fine*.031);
+    #endif
+  }
  #endif
  #ifdef ENEMY_FINISH
   // Bind-pose coordinates keep grime attached to the sculpt as it moves.
@@ -239,6 +305,7 @@ export function surf(tex, o = {}) {
   const m = new THREE.MeshStandardMaterial({ color: o.color ?? 0xffffff, metalness: o.metal ?? 0, roughness: 1, side: o.side ?? THREE.FrontSide, vertexColors: !!o.vc, envMapIntensity: 1 });
   const d = m.defines; if (o.pom) d.POM = 1; if (o.world) d.WORLD = 1; if (o.wet || o.water) d.WET = 1; if (o.water) d.WATER = 1; if (o.vm) d.VM = 1; if (o.clean) d.CLEAN = 1; if (o.plain) d.PLAIN = 1; if (o.skin) d.SKIN = 1; if (o.torn) d.TORN = 1; if (o.body) d.BODY = 1; if (o.web) { d.WEB = 1; m.transparent = true; m.depthWrite = false; }
   if (o.bannerMotion) d.BANNER_MOTION = 1;
+  if (o.archFinish) { d.ARCH_FINISH = 1; d[o.archFinish] = 1; }
   if (o.enemyFinish) { d.ENEMY_FINISH = 1; d[o.enemyFinish] = 1; }
   const x = EXT[tex]; if (x) d.EXT = 1;
   const own = { uA:{value:x ? x.c : TEX[tex].a}, uB:{value:x ? x.n : TEX[tex].b}, uC:{value:x?.r}, uFlip:{value:x?.flip ?? 1}, uTile:{value:x ? 1 : TILE[tex] ?? 1}, uDepth:{value:o.plain || o.pom || 0}, uRust:{value:o.metal && !o.clean && !o.plain ? 1 : 0} };
@@ -270,18 +337,20 @@ export function surf(tex, o = {}) {
       vWP=(modelMatrix*wp_).xyz; vT=uv*uTile; ${o.skin ? 'vSk=aSk;' : ''}${o.body ? 'vRs=position;' : ''}${o.enemyFinish ? 'vEnemyRest=position;' : ''}`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FH)
       .replace('#include <map_fragment>', SURF)
-      .replace('#include <roughnessmap_fragment>', `float roughnessFactor=clamp(mix(gB.b,.065,gWater),.045,1.);`)
+      .replace('#include <roughnessmap_fragment>', `float filmRoughness=mix(.20,.065,smoothstep(.12,.90,gWater)); float roughnessFactor=clamp(mix(gB.b,filmRoughness,gWater),.045,1.);`)
       .replace('#include <metalnessmap_fragment>', `
         #ifdef EXT
-         float metalnessFactor=gMet;
+         float metalnessFactor=gMet*(1.-gOxide);
         #else
-         float metalnessFactor=metalness*(uRust>.5?1.-smoothstep(.7,.88,gB.b):1.);
+         float metalnessFactor=metalness*(uRust>.5?1.-smoothstep(.7,.88,gB.b):1.)*(1.-gOxide);
         #endif`)
       .replace('#include <normal_fragment_maps>', `vec3 tn=vec3((gB.xy*2.-1.),0.); tn.xy+=gDet; tn.xy*=1.-gWater;
         #ifdef WATER
          { vec2 q=vWP.xz*3.1; float t=uTime*.8; tn.xy=.055*vec2(ns(q+vec2(t,0.))-ns(q.yx*1.3-vec2(0.,t)),ns(q*1.2+vec2(3.,-t))-ns(q.yx+vec2(t*.7,9.))); float river=step(.5,uThemeLook)*(1.-step(1.5,uThemeLook)); tn.xy+=river*.009*vec2(sin(q.x*2.1+q.y*.9-t*2.),sin(q.y*2.3-q.x*.7+t*1.7)); }
         #endif
-        tn.z=sqrt(max(.04,1.-dot(tn.xy,tn.xy))); normal=normalize(gTB*tn);`)
+        // Clamp extreme micro-normal slopes before reconstructing the hemisphere.
+        float tl=length(tn.xy);tn.xy*=min(1.,.985/max(tl,.0001));
+        tn.z=sqrt(max(.025,1.-dot(tn.xy,tn.xy))); normal=normalize(gTB*tn);`)
       .replace('#include <lights_fragment_begin>', BEGIN + LIGHT)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
         
