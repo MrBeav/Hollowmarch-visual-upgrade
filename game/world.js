@@ -61,7 +61,47 @@ const P = {
   banner(tall = 2.5) { const g = new THREE.PlaneGeometry(1.15, tall, 22, 26), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), t = (tall / 2 - p.getY(i)) / tall; p.setZ(i, .05 + .035 * Math.sin(x * 10 + t * 3) * (.25 + t) + .02 * Math.sin(x * 23 - t * 5) * t); p.setX(i, x * (1 - .05 * t)); } g.computeVertexNormals(); g.userData.raw = true; const o = [{ m: 'banner', g: at(g, 0, -tall / 2, 0).toNonIndexed() }, { m: 'wood', g: at(cyl(.026, .026, 1.42, 10), 0, .01, .05, 0, 0, 1.57) }]; o[0].g.userData.raw = true; for (const s of [-1, 1]) o.push({ m: 'iron', s: 3, g: at(new THREE.SphereGeometry(.042, 10, 8), s * .73, .01, .05) }); return o; },
   arch(h) { const s = new THREE.Shape(); s.moveTo(-1.5, 0); s.lineTo(1.5, 0); s.lineTo(1.5, h); s.lineTo(-1.5, h); s.closePath(); const p = new THREE.Path(), w = 1.12, y = h - 1.32; p.moveTo(-w, -.01); p.lineTo(-w, y); for (let i = 0; i <= 16; i++) { const a = Math.PI - i / 16 * Math.PI; p.lineTo(Math.cos(a) * w, y + Math.sin(a) * w * 1.03); } p.lineTo(w, -.01); p.closePath(); s.holes.push(p);
     s.holes.length = 0; const q = new THREE.Shape(); q.moveTo(-1.5, 0); q.lineTo(-w, 0); q.lineTo(-w, y); for (let i = 0; i <= 16; i++) { const a = Math.PI - i / 16 * Math.PI; q.lineTo(Math.cos(a) * w, y + Math.sin(a) * w * 1.03); } q.lineTo(w, 0); q.lineTo(1.5, 0); q.lineTo(1.5, h); q.lineTo(-1.5, h); q.closePath();
-    const g = new THREE.ExtrudeGeometry(q, { depth: .5, bevelEnabled: true, bevelSize: .035, bevelThickness: .035, bevelSegments: 1 }); g.translate(0, 0, -.25); return [{ m: 'drum', g, s: 1 / 3 }, { m: 'trim', g: at(bev(.42, .5, .72, .05), 0, y + w * 1.03 + .08, 0) }, { m: 'trim', g: at(bev(.5, .26, .74, .04), -w - .17, .13, 0) }, { m: 'trim', g: at(bev(.5, .26, .74, .04), w + .17, .13, 0) }]; },
+    const g = new THREE.ExtrudeGeometry(q, { depth: .5, bevelEnabled: true, bevelSize: .035, bevelThickness: .035, bevelSegments: 1 }); g.translate(0, 0, -.25); const o = [{ m: 'drum', g, s: 1 / 3 }, { m: 'trim', g: at(bev(.42, .5, .72, .05), 0, y + w * 1.03 + .08, 0) }, { m: 'trim', g: at(bev(.5, .26, .74, .04), -w - .17, .13, 0) }, { m: 'trim', g: at(bev(.5, .26, .74, .04), w + .17, .13, 0) }];
+    // Individually cut arch stones sit outside the original clear opening.
+    // Slightly recessed joints and chamfered faces catch grazing torchlight.
+    const count = 13, inner = w + .025, outer = w + .145;
+    for (let i = 0; i < count; i++) {
+      const a = Math.PI * i / count + .017, b = Math.PI * (i + 1) / count - .017;
+      const s = new THREE.Shape(), pt = (r, t) => [Math.cos(t) * r, y + Math.sin(t) * r * 1.03];
+      s.moveTo(...pt(inner, a)); s.lineTo(...pt(outer, a)); s.lineTo(...pt(outer, b)); s.lineTo(...pt(inner, b)); s.closePath();
+      const stone = new THREE.ExtrudeGeometry(s, { depth: .67, bevelEnabled: true, bevelSize: .008, bevelThickness: .008, bevelSegments: 1, curveSegments: 1 });
+      stone.translate(0, 0, -.335); o.push({ m: 'trim', g: stone, s: 1 / 3 });
+    }
+    if (y > .42) for (const side of [-1, 1]) {
+      const n = Math.ceil((y - .22) / .36), dh = (y - .22) / n;
+      for (let i = 0; i < n; i++) o.push({ m: 'trim', g: at(bev(.18, dh - .018, .67, .01), side * (w + .12), .22 + (i + .5) * dh, 0), s: 1 / 3 });
+      o.push({ m: 'trim', g: at(bev(.26, .12, .70, .015), side * (w + .14), y, 0), s: 1 / 3 });
+    }
+    return o; },
+  // Shallow wall reliefs, three original motifs for the three floor themes.
+  memorial(theme) {
+    const o = [{ m: 'trim', g: at(bev(.78, 1.10, .11, .035), 0, 0, .06) },
+      { m: 'drum', g: at(bev(.62, .92, .055, .025), 0, 0, .117) },
+      { m: 'trim', g: at(bev(.90, .085, .15, .018), 0, -.54, .065) },
+      { m: 'trim', g: at(bev(.86, .08, .14, .015), 0, .55, .065) }];
+    const ring = (r, t, x, y, z, m = 'trim') => o.push({ m, g: at(new THREE.TorusGeometry(r, t, 8, 36), x, y, z), s: 2 });
+    ring(.245, .017, 0, .09, .153);
+    if (theme === 0) {
+      // The lamplighters' bell, carved in relief on old flood-marked stone.
+      o.push({ m: 'trim', g: at(lathe([[0,0],[.14,0],[.135,.04],[.085,.095],[.07,.23],[.03,.275],[0,.29]], 24), 0, -.13, .166, 0, 0, 0, new V3(1,1,.18)) },
+        { m: 'trim', g: at(new THREE.SphereGeometry(.035, 12, 8), 0, -.15, .171, 0,0,0,new V3(1,1,.3)) });
+    } else if (theme === 1) {
+      // Burial marker: a sculpted stone skull and crossed carved bones.
+      o.push({ m: 'trim', g: at(skullGeo(.13), 0, .11, .165, 0, 0, 0, new V3(.83,.83,.25)) });
+      for (const side of [-1,1]) o.push({ m: 'trim', g: at(longBone(.29,.018), side*.10, -.19, .168, 0,0,side*.65,new V3(1,1,.28)) });
+    } else {
+      // Warden's iron seal, with raised horns around a hammered central shield.
+      o.push({ m: 'iron', s: 2, g: at(bev(.20,.25,.027,.012), 0,.02,.169,0,0,.785) });
+      for (const side of [-1,1]) o.push({ m: 'iron', s: 3, g: taper([[side*.06,.05,.17],[side*.16,.13,.18],[side*.18,.25,.17],[side*.11,.30,.165]], .019, .12, 12, 7) });
+    }
+    for (const side of [-1,1]) for (const yy of [-.40,.40]) o.push({m:'iron',s:3,g:at(new THREE.SphereGeometry(.018,8,6),side*.27,yy,.146,0,0,0,new V3(1,1,.55))});
+    return o;
+  },
   gate() { const o = P.arch(3.4).map(x => x); for (let i = 0; i < 6; i++) o.push({ m: 'wood', g: at(bev(.355, 3.05, .12, .015), -.93 + i * .372, 1.52, -.12) }); for (const y of [.45, 1.3, 2.15]) o.push({ m: 'iron', g: at(bev(2.2, .13, .05, .012), 0, y, -.03) }); for (let i = 0; i < 18; i++) o.push({ m: 'iron', g: at(new THREE.SphereGeometry(.03, 8, 6), -.93 + (i % 6) * .372, [.45, 1.3, 2.15][i / 6 | 0], .0) }); o.push({ m: 'iron', g: at(new THREE.TorusGeometry(.13, .022, 8, 18), .28, 1.2, .03) }, { m: 'iron', g: at(new THREE.TorusGeometry(.13, .022, 8, 18), -.28, 1.2, .03) }); return o; },
   shelf(r) { const o = []; for (const s of [-1, 1]) o.push({ m: 'wood', g: at(bev(.08, 2.1, .42, .01), s * .72, 1.05, 0) }); for (let y = 0; y < 5; y++) o.push({ m: 'wood', g: at(bev(1.4, .05, .4, .01), 0, .1 + y * .48, 0) }); for (let y = 0; y < 4; y++) for (let x = -.6; x < .55;) { const w = .05 + r() * .07, h = .24 + r() * .13; if (r() < .8) o.push({ m: r() < .5 ? 'leather' : 'cloth', g: at(bev(w, h, .27, .008), x + w / 2, .13 + y * .48 + h / 2, .02, 0, 0, r() < .15 ? .2 : 0) }); else if (r() < .3) o.push({ m: 'bone', g: at(skullGeo(.1), x + .1, .21 + y * .48, .05) }), x += .15; x += w + .006; } return o; },
 };
@@ -152,6 +192,16 @@ export function generate(seed, depth, planOnly = false) {
     if (o.type === 'library') { let k = 0; for (const e of w.slice()) { if (k++ > 6) break; add(proto(P.shelf(r)), ...(([a, b]) => [a, 0, b])(near(e, .28)), Math.atan2(e[2], e[3])); for (const s of [-.45, .45]) solid(...near(e, .28, s), .34); w.splice(w.indexOf(e), 1); } }
     if (o.type === 'treasure' || (o.type === 'boss')) { if (o.type === 'treasure') chests.push({ x: X, z: Z, ry: r() * 6 }), solid(X, Z, .45); add(pr('candles'), X + .9, 0, Z + .5); }
     dress(o, w, near);
+    // Add reliefs only to unused wall faces; no new collision or layout randomness.
+    // Keep the existing gameplay RNG untouched so saved floor seeds remain consistent.
+    const drng = rng(seed * 13829 + depth * 7919 + o.cx * 137 + o.cz * 997);
+    const memorialWalls = w.filter(e => plain(e[0]+e[2]*1.2,e[1]+e[3]*1.2) && solids.every(s => Math.hypot(s.x-e[0]-e[2]*.25,s.z-e[1]-e[3]*.25)>s.r+.55));
+    const nMem = Math.min(memorialWalls.length, o.w*o.d >= 20 ? 2 : 1);
+    for(let i=0;i<nMem;i++){
+      const e=memorialWalls.splice(Math.floor(drng()*memorialWalls.length),1)[0];
+      const y=Math.min(o.h-.65,1.78+drng()*.23);
+      if(y>1.1) add(pr('memorial',(depth-1)%3),e[0]+e[2]*.012,y,e[1]+e[3]*.012,Math.atan2(e[2],e[3]));
+    }
     const nb = { store: 11, start: 3, exit: 3, boss: 0 }[o.type] ?? 5; for (let i = 0; i < nb && w.length; i++) { const e = w[i % w.length], k = r() < .42 ? 'barrel' : r() < .5 ? 'crate' : 'urn', p = near(e, .55 + r() * .25, (r() - .5) * 1.7); if (plain(p[0], p[1], .5) && breakables.concat(solids).every(b => Math.hypot(b.x - p[0], b.z - p[1]) > .8)) { const b = { x: p[0], z: p[1], k, r: .38, ry: r() * 6, s: .9 + r() * .2, alive: true }; breakables.push(b); } }
     for (let i = 0; i < 2 + o.w * o.d / 14; i++) { const px = (o.x + .3 + r() * (o.w - .6)) * C, pz = (o.z + .3 + r() * (o.d - .6)) * C; if (plain(px, pz) && solids.every(s => Math.hypot(s.x - px, s.z - pz) > s.r + .5)) add(r() < .55 ? proto(P.rubble(r)) : pr('bones'), px, 0, pz, r() * 6, .8 + r() * .3); }
     if (o !== start && o.type !== 'boss') { const n = o.type === 'set' ? Math.min(2, depth) : Math.max(1, Math.round(o.w * o.d / 12.5 + depth * .35 + r() * .8)); for (let i = 0; i < Math.min(n, 7); i++) { for (let t = 0; t < 20; t++) { const px = (o.x + .4 + r() * (o.w - .8)) * C, pz = (o.z + .4 + r() * (o.d - .8)) * C; if (plain(px, pz, 1) && solids.every(s => Math.hypot(s.x - px, s.z - pz) > s.r + .6) && spawns.every(s => Math.hypot(s.x - px, s.z - pz) > 1.5)) { spawns.push({ x: px, z: pz, kind: (q => q < .17 ? 'spider' : q < .31 ? 'archer' : q < .47 ? 'cultist' : q < .47 + (depth > 1 ? .09 : .03) ? 'brute' : 'skeleton')(r()) }); break; } } } }
