@@ -62,16 +62,41 @@ const SURF = /* glsl */`
    if(soak>.002){ float l=dot(alb,vec3(.33)); alb=mix(alb,mix(vec3(.13,.007,.006),vec3(.060,.018,.012),dry)*(.35+l*2.2),soak*.93); gB.b=mix(gB.b,mix(.36,.82,dry),soak*.8); alb=mix(alb,mix(vec3(.21,.018,.014),vec3(.035,.004,.004),smoothstep(.35,.95,core)),core); gB.b=mix(gB.b,mix(.2,.6,dry),core); gB.xy=mix(gB.xy,vec2(.5),core*.6); } }
  #endif
  #ifdef WORLD
-  float mac=nt(vWP.xz*.31+vWP.y*.27)*.6+nt(vWP.zx*.93+vWP.y*.8)*.4; alb*=uWall*mix(.68,1.22,mac)*(vWP.y<-.4?exp((vWP.y+.4)*.42):1.);
-  alb*=mix(1.,mix(.5,1.,smoothstep(.0,1.1,vWP.y+nt(vWP.xz*2.+vWP.y)*.5-.25)),step(.02,vWP.y));
-  float up_=abs(inverseTransformDirection(normalize(vNormal),viewMatrix).y), wl=1.-smoothstep(.3,.7,up_), al=vWP.x+vWP.z;
-  float dr=smoothstep(.56,.78,nt(vec2(al*1.9,vWP.y*.16+3.))*.72+nt(vec2(al*6.5,vWP.y*.5))*.28)*wl*uWet*smoothstep(-.3,1.4,vWP.y); alb*=1.-.52*dr; gB.b=mix(gB.b,.42,dr*.7); // water has run down here
-  float g0=nt(vWP.xz*.55+vWP.y*.62+9.)*.6+nt(vWP.xz*3.1+vWP.y*3.3)*.28+nt(vWP.xz*13.+vWP.y*11.)*.12, ms=smoothstep(.50,.66,g0+dr*.10+(1.-smoothstep(.0,.9,vWP.y))*.05)*min(1.,uWet*1.15);
-  float jo=smoothstep(.62,.30,gA.a), mo=ms*mix(.30,1.,jo); vec3 mc=mix(vec3(.030,.044,.012),vec3(.075,.092,.026),nt(vWP.xz*24.+vWP.y*21.)*.65+gA.a*.3); alb=mix(alb,mc,mo*.86); gB.b=mix(gB.b,.95,mo); gB.a=mix(gB.a,1.,mo*.4);
+  // Weathering follows the architecture: damp mortar, runoff on vertical faces,
+  // mineral deposits on drying edges and moss in sheltered recesses.
+  float mac=nt(vWP.xz*.31+vWP.y*.27)*.6+nt(vWP.zx*.93+vWP.y*.8)*.4;
+  alb*=uWall*mix(.72,1.25,mac)*(vWP.y<-.4?exp((vWP.y+.4)*.42):1.);
+  vec3 worldN=inverseTransformDirection(normalize(vNormal),viewMatrix);
+  float up_=abs(worldN.y),wl=1.-smoothstep(.3,.7,up_),al=vWP.x+vWP.z;
+  float jo=1.-smoothstep(.30,.62,gA.a), baseDamp=(1.-smoothstep(.0,1.1,vWP.y+nt(vWP.xz*2.+vWP.y)*.5-.25))*wl*uWet;
+  alb*=1.-baseDamp*mix(.24,.52,jo);
+  float runoff=nt(vec2(al*1.9,vWP.y*.16+3.))*.72+nt(vec2(al*6.5,vWP.y*.5))*.28;
+  float dr=smoothstep(.53,.77,runoff)*wl*uWet*smoothstep(-.3,1.4,vWP.y);
+  alb*=1.-.57*dr; gB.b=mix(gB.b,.31,dr*.82);
+  // Pale mineral residue appears where a damp streak meets dry stone, not across its wet core.
+  float salt=smoothstep(.45,.58,runoff)*(1.-smoothstep(.60,.72,runoff))*wl*min(1.,uWet*1.4)*mix(.35,1.,jo);
+  alb=mix(alb,alb*vec3(1.34,1.29,1.16)+vec3(.018,.016,.012),salt*.52);
+  gB.b=mix(gB.b,.83,salt*.45);
+  float g0=nt(vWP.xz*.55+vWP.y*.62+9.)*.6+nt(vWP.xz*3.1+vWP.y*3.3)*.28+nt(vWP.xz*13.+vWP.y*11.)*.12;
+  float ms=smoothstep(.48,.68,g0+dr*.12+baseDamp*.08)*min(1.,uWet*1.15);
+  float mo=ms*mix(.16,1.,jo)*mix(.63,1.,smoothstep(.35,.72,gB.a));
+  float grain=nt(vWP.xz*24.+vWP.y*21.);
+  vec3 mc=mix(vec3(.024,.035,.010),vec3(.093,.111,.037),clamp(grain*.8+gA.a*.2,0.,1.));
+  alb=mix(alb,mc,mo*.88); gB.b=mix(gB.b,.94,mo); gB.a=mix(gB.a,1.,mo*.24);
+  #ifdef DET
+   // Ultra: fine mottling and visible micro-relief on close moss and mineral crust.
+   float weatherDetail=uDet*(1.-smoothstep(3.,8.,length(vViewPosition)));
+   if(weatherDetail>.01){
+    float fleck=nt(vWP.xz*41.+vWP.y*37.+17.);
+    alb*=mix(1.,mix(.72,1.32,fleck),weatherDetail*clamp(mo+salt*.7,0.,1.));
+    gDet*=1.+weatherDetail*clamp(mo+salt*.5,0.,1.)*.35;
+   }
+  #endif
  #endif
  #ifdef WET
   float pw=smoothstep(.5,.72,nt(vWP.xz*.42+3.)*.75+nt(vWP.xz*1.7)*.25)*uWet; gWater=smoothstep(-.06,.1,pw*1.05-gA.a*.9-.0)*step(.01,pw);
-  alb*=mix(1.,.42,max(gWater,pw*.6)); gB.b=mix(gB.b,.34,max(pw*.9,uWet*.35)*(1.-gWater));
+  // Preserve stone texture beneath the water film; exposed wet stone has softer reflections.
+  alb*=mix(1.,.49,max(gWater,pw*.72)); gB.b=mix(gB.b,.26,max(pw*.95,uWet*.25)*(1.-gWater));
   #ifdef WATER
    gWater=.94; alb=vec3(.020,.026,.018)+.02*smoothstep(.55,.8,ns(vWP.xz*1.3+uTime*.05));
   #endif
@@ -142,7 +167,7 @@ export function surf(tex, o = {}) {
       vWP=(modelMatrix*wp_).xyz; vT=uv*uTile; ${o.skin ? 'vSk=aSk;' : ''}${o.body ? 'vRs=position;' : ''}`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FH)
       .replace('#include <map_fragment>', SURF)
-      .replace('#include <roughnessmap_fragment>', `float roughnessFactor=mix(gB.b,.045,gWater);`)
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor=clamp(mix(gB.b,.065,gWater),.045,1.);`)
       .replace('#include <metalnessmap_fragment>', `
         #ifdef EXT
          float metalnessFactor=gMet;
