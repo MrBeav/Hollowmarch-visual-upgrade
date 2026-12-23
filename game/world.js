@@ -47,10 +47,66 @@ const P = {
   blocks(r) { const o = []; for (let i = 0; i < 5 + r() * 5; i++) { const w = .3 + r() * .4, d = r() * .9, a = r() * Math.PI, t = i > 3 && r() < .5 ? .3 : 0; o.push({ m: 'trim', g: at(bev(w, .3, .26, .025), Math.cos(a) * d, .13 + t, Math.sin(a) * d * .7 + .2, (r() - .5) * .5, r() * 6, (r() - .5) * .6) }); } o.push(...P.rubble(r)); return o; },
   fungus(r) { const o = []; for (let i = 0; i < 9; i++) { const a = r() * 6.3, d = r() * .32, h = .04 + r() * .13, w = .02 + r() * .05, x = Math.cos(a) * d, z = Math.sin(a) * d; o.push({ m: 'bone', g: taper([[x, 0, z], [x * 1.05, h * .6, z], [x * 1.12, h, z * 1.1]], .008 + w * .14, .7, 5, 6) }, { m: 'fungus', g: at(lathe([[w * .3, -.004], [w, 0], [w * .92, w * .32], [w * .5, w * .62], [0, w * .7]], 14), x * 1.12, h, z * 1.1, (r() - .5) * .4, 0, (r() - .5) * .4) }); } return o; },
   web() { return [{ m: 'web', s: 'raw', g: at(new THREE.PlaneGeometry(1.25, 1.25), .625, .625, 0) }]; },
-  barrel() { const o = [{ m: 'wood', g: lathe([[0, 0], [.27, 0], [.285, .03], [.335, .25], [.35, .45], [.335, .65], [.285, .87], [.27, .9], [.255, .87], [0, .86]], 18) }]; for (const [y, r] of [[.1, .312], [.28, .345], [.62, .345], [.8, .312]]) o.push({ m: 'iron', g: at(new THREE.CylinderGeometry(r, r, .05, 18, 1, true), 0, y, 0) }); return o; },
-  crate() { const o = [{ m: 'wood', g: at(bev(.72, .72, .72, .015), 0, .4, 0) }]; for (const y of [.08, .72]) for (const s of [-1, 1]) { o.push({ m: 'wood', g: at(bev(.8, .1, .05, .012), 0, y, s * .375) }, { m: 'wood', g: at(bev(.05, .1, .7, .012), s * .375, y, 0) }); } for (const s of [-1, 1]) for (const t of [-1, 1]) o.push({ m: 'wood', g: at(bev(.09, .56, .05, .012), s * .33, .4, t * .378) }, { m: 'wood', g: at(bev(.05, .56, .09, .012), s * .378, .4, t * .33) });
-    for (const t of [-1, 1]) o.push({ m: 'wood', g: at(bev(.8, .09, .04, .01), 0, .4, t * .372, 0, 0, .72) }); return o; },
-  urn() { return [{ m: 'clay', g: lathe([[0, 0], [.13, 0], [.15, .03], [.24, .2], [.27, .36], [.22, .52], [.12, .6], [.11, .66], [.16, .7], [.15, .72], [.09, .68], [.08, .5], [0, .3]], 18) }]; },
+  barrel() {
+    // An inset sealed core, separate curved oak staves, coopered iron hoops and plank lid.
+    const profile=[[.27,0],[.285,.03],[.335,.25],[.35,.45],[.335,.65],[.285,.87],[.27,.9]];
+    const o=[{m:'wood',g:lathe([[0,0],...profile.map(([r,y])=>[r*.965,y]),[.246,.87],[0,.86]],32)}];
+    const n=18;
+    for(let i=0;i<n;i++){
+      const angle=i*2*Math.PI/n, gap=.012, scale=1+.006*Math.sin(i*4.7);
+      const p=profile.map(([r,y])=>new THREE.Vector2(r*scale,y));
+      const g=new THREE.LatheGeometry(p,4,angle+gap/2,2*Math.PI/n-gap);
+      o.push({m:'wood',g,s:1.8});
+    }
+    for(const [y,r] of [[.10,.309],[.28,.345],[.62,.345],[.80,.309]]){
+      const R=r+.007, half=.030;
+      o.push({m:'iron',s:3,g:lathe([[r-.006,y-half],[R-.004,y-half],[R,y-half+.008],[R,y+half-.008],[R-.004,y+half],[r-.006,y+half],[r-.006,y-half]],40)});
+      for(let j=0;j<8;j++){
+        const t=j*Math.PI/4+y*3;
+        o.push({m:'iron',s:4,g:at(new THREE.SphereGeometry(.012,8,6),Math.cos(t)*R,y,Math.sin(t)*R,0,0,0,new V3(1,.72,1))});
+      }
+    }
+    for(let i=-3;i<=3;i++){
+      const x=i*.069, width=.065, z=Math.sqrt(Math.max(0,.252*.252-(Math.abs(x)+width*.5)**2));
+      if(z>.02)o.push({m:'wood',s:1.5,g:at(bev(width,.024,z*2,.005),x,.871,0)});
+    }
+    o.push({m:'wood',g:at(new THREE.CylinderGeometry(.026,.024,.025,12),.08,.892,-.04),s:2});
+    return o;
+  },
+  crate() {
+    // Individual boards rather than one smooth box, with real seams, braces and forged nails.
+    const o=[{m:'wood',g:at(bev(.64,.64,.64,.012),0,.40,0)}];
+    for(let face=0;face<4;face++){
+      const angle=face*Math.PI/2, sin=Math.sin(angle), cos=Math.cos(angle);
+      const local=(g,x,y,z,rz=0)=>at(g,x*cos+z*sin,y,z*cos-x*sin,0,angle,rz);
+      for(let i=0;i<5;i++){
+        const x=(i-2)*.132;
+        o.push({m:'wood',s:1.45,g:local(bev(.128,.64,.034,.005),x,.40,.349)});
+      }
+      for(const y of [.08,.72])o.push({m:'wood',g:local(bev(.76,.095,.05,.013),0,y,.371)});
+      for(const x of [-.33,.33])o.push({m:'wood',g:local(bev(.085,.56,.048,.009),x,.40,.371)});
+      const tilt=face%2?-.69:.69;
+      o.push({m:'wood',g:local(bev(.70,.086,.041,.009),0,.40,.377,tilt)});
+      for(const x of [-.32,.32])for(const y of [.08,.72])
+        o.push({m:'iron',s:3,g:local(new THREE.SphereGeometry(.014,8,6),x,y,.397)});
+    }
+    for(let i=-2;i<=2;i++)o.push({m:'wood',s:1.4,g:at(bev(.128,.032,.65,.005),i*.132,.741,0)});
+    for(const z of [-.27,.27])o.push({m:'wood',g:at(bev(.72,.025,.075,.007),0,.765,z)});
+    for(const x of [-.30,.30])for(const z of [-.27,.27])o.push({m:'iron',s:3,g:at(new THREE.SphereGeometry(.011,8,6),x,.78,z)});
+    return o;
+  },
+  urn() {
+    // Turned clay profile with a hollow mouth, pronounced foot and carved bands.
+    const o=[{m:'clay',s:1.3,g:lathe([[0,0],[.132,0],[.157,.025],[.15,.055],[.173,.105],[.232,.20],[.267,.34],[.269,.38],[.248,.46],[.215,.52],[.136,.59],[.115,.63],[.12,.655],[.155,.681],[.162,.715],[.146,.731],[.112,.726],[.102,.702],[.092,.64],[.075,.52],[.03,.13],[0,.12]],36)}];
+    for(const [y,r] of [[.073,.152],[.211,.235],[.244,.25],[.43,.258],[.654,.125]])
+      o.push({m:'clay',s:1.8,g:at(new THREE.TorusGeometry(r,.006,6,36),0,y,0,Math.PI/2)});
+    // Two small ceramic loop handles stay within the original prop footprint.
+    for(const side of [-1,1]){
+      const pts=[[side*.135,.59,0],[side*.24,.58,0],[side*.305,.51,0],[side*.302,.43,0],[side*.253,.39,0]].map(p=>new V3(...p));
+      o.push({m:'clay',s:2,g:new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),18,.021,8)});
+    }
+    return o;
+  },
   bones() { const o = [{ m: 'bone', g: at(skullGeo(.12), .1, .1, .12, .5, .7, .2) }]; [[0, .03, 0, 1.57, 0, .4], [.1, .05, -.1, 1.57, 0, 1.4], [-.2, .03, .1, 1.57, 0, 2.3], [-.1, .07, -.2, 1.45, 0, 3]].forEach(a => o.push({ m: 'bone', g: at(longBone(.42, .022), ...a) })); for (let i = 0; i < 4; i++) o.push({ m: 'bone', g: at(new THREE.TorusGeometry(.13, .011, 5, 10, 2.6), -.3 + i * .06, .02, .2, .2, .5, 0) }); return o; },
   rubble(r) { const o = []; for (let i = 0; i < 7; i++) { const s = .06 + r() * .17, a = r() * 6.3, d = r() * .6; o.push({ m: 'stone', s: .7, g: at(lumpy(s, 2, i * 3 + r() * 9, .16), Math.cos(a) * d, s * .45, Math.sin(a) * d, r() * 3, r() * 3, 0) }); } return o; },
   sconce() { const k = new V3(1.75, 1.3, 1.75), y0 = -.235, o = torchParts(true).map(p => ({ ...p, g: at(p.g, 0, y0, .3, 0, 0, 0, k) })); // the same torch as the one you carry, a little stouter, in a wall bracket
