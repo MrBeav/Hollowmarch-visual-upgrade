@@ -1,8 +1,9 @@
 // One surface shader for the whole game: packed textures, parallax depth, puddles,
 // and light read from a baked grid, so a hundred torches cost the same as one.
 import * as THREE from 'three';
+import { CONTACT_LIMIT } from './actor-light.js';
 const speck = () => { const d = new Uint8Array(65536); let s = 77; for (let i = 0; i < d.length; i++) { s = Math.imul(s ^ s >>> 15, s | 1); s ^= s + Math.imul(s ^ s >>> 7, s | 61); d[i] = Math.imul(s ^ i * 2654435761, 1597334677) >>> 24; } const t = new THREE.DataTexture(d, 256, 256, THREE.RedFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; return t; };
-export const U = { uDraft:{value:new THREE.Vector4(0,0,0,-100)}, uNz:{value:speck()}, uL0:{value:null}, uL1:{value:null}, uL2:{value:null}, uGD:{value:null}, uLB:{value:1}, uGI:{value:1}, uTime:{value:0}, uWall:{value:new THREE.Color(1,1,1)}, uWet:{value:.5}, uGround:{value:null}, uGroundOn:{value:0}, uPom:{value:1}, uDet:{value:0}, uPsh:{value:0}, uT1:{value:new THREE.Vector4()}, uT2:{value:new THREE.Vector4()}, uT3:{value:new THREE.Vector4()} };
+export const U = { uDraft:{value:new THREE.Vector4(0,0,0,-100)}, uNz:{value:speck()}, uL0:{value:null}, uL1:{value:null}, uL2:{value:null}, uGD:{value:null}, uLB:{value:1}, uGI:{value:1}, uTime:{value:0}, uWall:{value:new THREE.Color(1,1,1)}, uWet:{value:.5}, uGround:{value:null}, uGroundOn:{value:0}, uPom:{value:1}, uDet:{value:0}, uPsh:{value:0}, uActorFire:{value:new THREE.Vector3(1,.65,.36)}, uActorPower:{value:new THREE.Vector3()}, uContactCount:{value:0}, uContacts:{value:Array.from({length:CONTACT_LIMIT},()=>new THREE.Vector4())}, uT1:{value:new THREE.Vector4()}, uT2:{value:new THREE.Vector4()}, uT3:{value:new THREE.Vector4()} };
 export const EXT = {}; // scanned materials and gear, filled in by assets.js
 export let TEX = null; const live = new Set(); // swap textures under every material without rebuilding them
 export const setTex = t => { const old = TEX; TEX = t; for (const m of live) { m.own.uA.value = t[m.tex].a; m.own.uB.value = t[m.tex].b; if (m.own.uDA) { m.own.uDA.value = t.carved.a; m.own.uDB.value = t.carved.b; } } if (old) for (const k in old) old[k].rt.dispose(); };
@@ -21,7 +22,7 @@ const FH = /* glsl */`varying vec2 vT; varying vec3 vWP;
  varying vec3 vBannerRest;
 #endif
 #ifdef ENEMY_FINISH
- varying vec3 vEnemyRest; uniform float uEnemySeed;
+ varying vec3 vEnemyRest; uniform float uEnemySeed; uniform vec3 uActorFire,uActorPower;
 #endif
 uniform sampler2D uA,uB,uL0,uL1,uL2,uGD; uniform float uLB,uGI,uTime,uWet,uPom,uDepth,uRust; uniform vec3 uWall; uniform float uDet,uPsh; uniform sampler2D uDA,uDB,uC; uniform float uFlip,uThemeLook; float gMet=0.; uniform vec4 uT1,uT2,uT3; vec2 gDx,gDy,gDet=vec2(0);
 float hs(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
@@ -34,7 +35,22 @@ mat3 cot(vec3 N,vec3 p,vec2 uv){vec3 a=dFdx(p),b=dFdy(p);vec2 c=dFdx(uv),d=dFdy(
 #ifdef BODY
  uniform vec4 uGash[10]; uniform float uDry[10]; varying vec3 vRs;
 #endif
-vec2 gUv; vec4 gA,gB; float gWater=0.,gOxide=0.; mat3 gTB; vec4 gAmb;
+vec2 gUv; vec4 gA,gB; float gWater=0.,gOxide=0.,gContact=1.; mat3 gTB; vec4 gAmb;
+#ifdef FLOOR_CONTACT
+ uniform int uContactCount;uniform vec4 uContacts[${CONTACT_LIMIT}];
+ float footOcclusion(vec3 p){
+  float shade=0.;
+  for(int i=0;i<${CONTACT_LIMIT};i++){
+   if(i>=uContactCount)break;
+   vec4 f=uContacts[i];vec2 d=p.xz-f.xz;float h=abs(p.y-f.y);
+   float radius=f.w*(1.+min(h,1.)*.65);
+   float fall=1.-smoothstep(.025,.43,h);
+   float q=dot(d,d)/max(radius*radius,.001);
+   shade=max(shade,exp(-q*2.9)*fall);
+  }
+  return 1.-shade*.52;
+ }
+#endif
 #if defined(WORLD) || defined(ARCH_FINISH)
  uniform sampler2D uGround;uniform float uGroundOn;
  // Project along the actual surface, avoiding directional stretching of world-space dirt.
@@ -217,6 +233,7 @@ const SURF = /* glsl */`
      alb*=1.+worn*.11+grain*.10;
      gB.b=clamp(mix(gB.b,.83,oxide*.36)-worn*.10,.10,1.);
      gDet+=vec2(grain*.045,-grain*.026);
+     if(uDet>.5){gB.b=clamp(gB.b-worn*.12+oxide*.065,.09,1.);gOxide=oxide*.29;}
     #elif defined(ENEMY_BONE)
      float age=smoothstep(.36,.80,ePatch+cavity*.16);
      alb*=mix(vec3(1.),vec3(.80,.72,.59),age*.42)*(1.+grain*.07);
@@ -230,6 +247,9 @@ const SURF = /* glsl */`
      float shell=smoothstep(.42,.78,ePatch)*(1.-cavity);
      alb*=mix(vec3(.90,.86,.82),vec3(1.07,1.02,.97),ePatch)*(1.+grain*.06);
      gB.b=clamp(gB.b-shell*.14,.16,1.);
+     if(uDet>.5)gB.b=clamp(gB.b-shell*.09+grain*.08,.13,1.);
+    #elif defined(ENEMY_GEAR)
+     if(uDet>.5){float shine=worn*gMet;gB.b=clamp(gB.b-shine*.12+grain*.06,.09,1.);}
     #endif
   }
  #endif
@@ -264,6 +284,9 @@ const SURF = /* glsl */`
  #ifdef EMBER
   totalEmissiveRadiance*=pow(1.-gA.a,3.)*9.*(.6+.6*ns(vWP.xy*9.+uTime*.7));
  #endif
+ #ifdef FLOOR_CONTACT
+  if(uDet>.5&&uContactCount>0)gContact=footOcclusion(vWP);
+ #endif
  diffuseColor.rgb*=alb;`;
 const LIGHT = /* glsl */`
  { vec3 gN=inverseTransformDirection(normalize(vNormal),viewMatrix); vec2 g=(vWP.xz+gN.xz*.32)*uGI; vec4 c0=texture2D(uL0,g),c1=texture2D(uL1,g); gAmb=texture2D(uL2,g);
@@ -293,6 +316,28 @@ const LIGHT = /* glsl */`
   #endif
   IncidentLight bl; bl.color=col*w; bl.direction=normalize((viewMatrix*vec4(dP,0.)).xyz); bl.visible=true;
   RE_Direct(bl,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
+  #ifdef ENEMY_FINISH
+   if(uDet>.5){
+    // Real light directions illuminate the scan, rather than a camera-facing rim overlay.
+    #if defined(USE_SHADOWMAP) && NUM_POINT_LIGHT_SHADOWS > 3
+     if(receiveShadow){
+      #define ACTOR_FIRE(I,T,PW) { vec3 delta=T.xyz-vWP;float dd=dot(delta,delta);if(T.w>.01&&PW>.01&&dd<81.){float secondary=smoothstep(1.2,3.5,distance(c1.xyz,T.xyz));PointLightShadow ps=pointLightShadows[I];float vis_=getPointShadow(pointShadowMap[I],ps.shadowMapSize,ps.shadowIntensity,ps.shadowBias,ps.shadowRadius,vPointShadowCoord[I],ps.shadowCameraNear,ps.shadowCameraFar);float limit=max(max(c0.r,c0.g),c0.b)*.35;float power=min(limit,PW*5./(dd+1.5))*T.w*secondary*(1.-smoothstep(36.,81.,dd));IncidentLight extra;extra.color=uActorFire*power*vis_;extra.direction=normalize((viewMatrix*vec4(delta,0.)).xyz);extra.visible=true;RE_Direct(extra,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);}}
+      ACTOR_FIRE(1,uT1,uActorPower.x) ACTOR_FIRE(2,uT2,uActorPower.y) ACTOR_FIRE(3,uT3,uActorPower.z)
+     }
+    #endif
+    float facing=dot(normal,bl.direction),edge=pow(1.-clamp(dot(normal,geometryViewDir),0.,1.),4.);
+    float open_=smoothstep(.35,.95,gB.a);
+    #ifdef ENEMY_BONE
+     // Shallow warm scattering at thin, illuminated bone edges; deep cavities remain dark.
+     float scatter=(1.-smoothstep(.0,.6,facing))*smoothstep(-.55,-.06,facing)*open_;
+     reflectedLight.directDiffuse+=diffuseColor.rgb*bl.color*vec3(.12,.066,.035)*scatter*(.35+.65*edge);
+    #elif defined(ENEMY_CLOTH)
+     reflectedLight.directDiffuse+=diffuseColor.rgb*bl.color*edge*open_*max(facing,0.)*.075;
+    #elif defined(ENEMY_CHITIN)
+     reflectedLight.directSpecular+=bl.color*edge*open_*max(facing,0.)*.028;
+    #endif
+   }
+  #endif
   #ifdef SKIN
    { float nl=dot(normal,normalize((viewMatrix*vec4(dP,0.)).xyz)); reflectedLight.directDiffuse+=diffuseColor.rgb*bl.color*vec3(.16,.035,.015)*smoothstep(-.35,.05,nl)*(1.-smoothstep(.05,.45,nl)); } // light bleeding through skin at the shadow line
   #endif
@@ -305,6 +350,7 @@ export function surf(tex, o = {}) {
   const m = new THREE.MeshStandardMaterial({ color: o.color ?? 0xffffff, metalness: o.metal ?? 0, roughness: 1, side: o.side ?? THREE.FrontSide, vertexColors: !!o.vc, envMapIntensity: 1 });
   const d = m.defines; if (o.pom) d.POM = 1; if (o.world) d.WORLD = 1; if (o.wet || o.water) d.WET = 1; if (o.water) d.WATER = 1; if (o.vm) d.VM = 1; if (o.clean) d.CLEAN = 1; if (o.plain) d.PLAIN = 1; if (o.skin) d.SKIN = 1; if (o.torn) d.TORN = 1; if (o.body) d.BODY = 1; if (o.web) { d.WEB = 1; m.transparent = true; m.depthWrite = false; }
   if (o.bannerMotion) d.BANNER_MOTION = 1;
+  if (o.contact) d.FLOOR_CONTACT = 1;
   if (o.archFinish) { d.ARCH_FINISH = 1; d[o.archFinish] = 1; }
   if (o.enemyFinish) { d.ENEMY_FINISH = 1; d[o.enemyFinish] = 1; }
   const x = EXT[tex]; if (x) d.EXT = 1;
@@ -362,7 +408,7 @@ export function surf(tex, o = {}) {
          radiance*=(gAmb.rgb*1.15+vec3(.05))*mix(1.,.05,gWater);
         #endif
         iblIrradiance*=0.;`)
-      .replace('#include <aomap_fragment>', `float ao_=mix(gB.a,1.,gWater*.7); reflectedLight.indirectDiffuse*=ao_; reflectedLight.indirectSpecular*=ao_*ao_; reflectedLight.directDiffuse*=mix(1.,ao_,.55); reflectedLight.directSpecular*=ao_;`)
+      .replace('#include <aomap_fragment>', `float ao_=mix(gB.a,1.,gWater*.7); reflectedLight.indirectDiffuse*=ao_; reflectedLight.indirectSpecular*=ao_*ao_; reflectedLight.directDiffuse*=mix(1.,ao_,.55); reflectedLight.directSpecular*=ao_;\n        #ifdef FLOOR_CONTACT\n         reflectedLight.indirectDiffuse*=gContact; reflectedLight.indirectSpecular*=gContact; reflectedLight.directDiffuse*=mix(1.,gContact,.62); reflectedLight.directSpecular*=mix(1.,gContact,.45);\n        #endif`)
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
         gl_FragColor.a=1.;
         #ifdef WET

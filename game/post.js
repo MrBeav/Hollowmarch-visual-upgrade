@@ -105,7 +105,19 @@ export class Post {
        #ifdef AO
         if(L<30.){vec3 N=normalize(cross(dFdx(P),dFdy(P)));float R=.55,s=0.;float sc=R*uP[1][1]*.5/-P.z;float ph=j*6.283;
          for(int i=0;i<10;i++){float a=ph+float(i)*2.39996,r=sqrt((float(i)+.5)/10.);vec2 u=vUv+vec2(cos(a)*uRes.y/uRes.x,sin(a))*r*min(sc,.25);vec3 v=vp(u)-P;float l=length(v)+1e-4;s+=max(0.,dot(v/l,N)-.12)*(1.-smoothstep(R*.3,R*1.6,l));}
-         ao=clamp(1.-s/10.*2.1,0.,1.);}
+         ao=clamp(1.-s/10.*2.1,0.,1.);
+         #ifdef SHAFT
+          #if SHAFT > 1
+           // A second, tight hemisphere catches narrow armour gaps, ribs and joint contacts.
+           float nearAO=0.,nr=.16,nscr=nr*uP[1][1]*.5/max(-P.z,.06);
+           for(int k=0;k<8;k++){float a=ph+float(k)*2.39996+1.2,r=sqrt((float(k)+.5)/8.);
+            vec2 u=clamp(vUv+vec2(cos(a)*uRes.y/uRes.x,sin(a))*r*min(nscr,.12),vec2(0.),vec2(1.));
+            vec3 v=vp(u)-P;float len=length(v)+1e-4;
+            nearAO+=max(0.,dot(v/len,N)-.10)*(1.-smoothstep(.035,.24,len))*smoothstep(.006,.022,len);}
+           ao*=clamp(1.-nearAO/8.*1.55,.48,1.);
+          #endif
+         #endif
+        }
        #endif
        gl_FragColor=vec4(acc,T);aoOut}`.replace('aoOut', 'gl_FragColor.a=floor(T*63.+.5)+ao*.98;'), this.fx, { STEPS: 20, AO: 1 });
     this.blur = mk(/* glsl */`uniform sampler2D t,tD;uniform vec2 px;uniform float uN,uF;float ld(vec2 u){float z=textureLod(tD,u,0.).x;return uN*uF/(uF-z*(uF-uN));}

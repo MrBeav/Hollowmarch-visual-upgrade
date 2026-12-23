@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { acting, reach } from './idle.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { surf, glow, EXT } from './materials.js';
+import { surf, glow, EXT, U } from './materials.js';
 import { GEAR, FOE as HIGH, LOW } from './assets.js';
 const gear = (n, s = 1) => GEAR[n].map(p => ({ m: p.m, g: p.g.clone().scale(s, s, s) }));
 import { torchParts, boxUV, bev, at, lathe, taper, skullGeo, longBone } from './world.js';
@@ -19,7 +19,7 @@ const enemyFinishes = {
   steel: ['steel', 'ARMOR'], black: ['steel', 'ARMOR'], gold: ['steel', 'ARMOR'],
   habit: ['hessian', 'CLOTH'], shroud: ['hessian', 'CLOTH'], kilt: ['linen', 'CLOTH'],
   cloth: ['linen', 'CLOTH'], robe: ['hessian', 'CLOTH'], leather: ['leather', 'CLOTH'],
-  x_spider: ['x_spider', 'CHITIN'], chitin: ['carved', 'CHITIN']
+  x_spider: ['x_spider', 'CHITIN'], chitin: ['carved', 'CHITIN'], bristle: ['cloth', 'CLOTH'], wood: ['wood', 'GEAR']
 };
 const enemyPalettes = [
   [1, 1, 1], [1.06, .98, .89], [.90, .96, 1.04], [.91, .85, .79],
@@ -27,10 +27,10 @@ const enemyPalettes = [
 ];
 const enemyMaterialCache = enemyPalettes.map(() => new Map());
 function enemyMaterial(key, variant, M) {
-  const def = enemyFinishes[key]; if (!def) return M[key];
+  const def = enemyFinishes[key] || (key.startsWith('g_') && EXT[key] ? [key, 'GEAR'] : null); if (!def) return M[key];
   const cache = enemyMaterialCache[variant]; if (cache.has(key)) return cache.get(key);
   const base = M[key], rgb = enemyPalettes[variant], color = base.color.clone();
-  color.r *= rgb[0]; color.g *= rgb[1]; color.b *= rgb[2];
+  if (def[1] !== 'GEAR' && key !== 'bristle') { color.r *= rgb[0]; color.g *= rgb[1]; color.b *= rgb[2]; }
   const mat = surf(def[0], { color, side: base.side, metal: base.metalness,
     enemyFinish: 'ENEMY_' + def[1], enemySeed: variant + 1 });
   cache.set(key, mat); return mat;
@@ -143,10 +143,18 @@ export function makeEnemy(kind, i, depth) {
   const finish = kind === 'boss' ? 4 : ((Math.imul(i + 1, 13) ^ Math.imul(depth, 7)) >>> 0) % 4;
   const bones = {}, list = c.names.map(n => { const b = new THREE.Bone(); bones[n] = b; b.name = n; return b; }); for (const n of c.names) { const [p, x, y, z] = c.bones[n]; if (p) { const q = c.bones[p]; bones[p].add(bones[n]); bones[n].position.set(x - q[1], y - q[2], z - q[3]); } else bones[n].position.set(x, y, z); bones[n].userData.rest = bones[n].position.clone(); }
   const mesh = new THREE.Group(), sk = mesh.skeleton = (mesh.add(bones.hips), mesh.updateMatrixWorld(true), new THREE.Skeleton(list)); // full model near you, light model for shadows and distance
-  const skin = d => { const o = new THREE.SkinnedMesh(d.g, d.ms.map(m => enemyMaterial(m, finish, M))); o.receiveShadow = o.castShadow = true; o.boundingSphere = new THREE.Sphere(new V3(0, .9, 0), 1.9); mesh.add(o); o.updateMatrixWorld(true); o.bind(sk); return o; }; const hi = skin(c); let lo = null;
+  const skin = d => { const o = new THREE.SkinnedMesh(d.g, d.ms.map(m => enemyMaterial(m, finish, M))); o.receiveShadow = o.castShadow = true; o.boundingSphere = new THREE.Sphere(new V3(0, .9, 0), 1.9); mesh.add(o); o.updateMatrixWorld(true); o.bind(sk); return o; }; const hi = skin(c); let lo = null, shadow = null, lowShadow = null, highShadow = null;
   { const l = protoCache[key + 'lo'] ||= compile(BUILD(kind, vi, LOW)); lo = skin(l); lo.castShadow = hi.castShadow = false; hi.renderOrder = lo.renderOrder = -5;
-    const g = l.sh ||= onlyShape(l, M), o = mesh.userData.sh = new THREE.SkinnedMesh(g, GHOST); o.castShadow = true; o.visible = false; o.boundingSphere = hi.boundingSphere; mesh.add(o); o.updateMatrixWorld(true); o.bind(sk); }
-  mesh.userData.lod = d => { if (!lo) return; const near = d < 11 * K.scale; hi.visible = near; lo.visible = !near; }; mesh.scale.set(K.scale * (kind === 'boss' ? 1.2 : 1), K.scale, K.scale * (kind === 'boss' ? 1.2 : 1));
+    const g = lowShadow = l.sh ||= onlyShape(l, M), o = shadow = mesh.userData.sh = new THREE.SkinnedMesh(g, GHOST); o.castShadow = true; o.visible = false; o.boundingSphere = hi.boundingSphere; mesh.add(o); o.updateMatrixWorld(true); o.bind(sk); }
+  mesh.userData.contactTips=kind==='spider' ? Object.entries(LEGS).map(([k,[A,B,T]])=>({name:'b'+k,tip:T.map((v,i)=>v-B[i]),radius:.16})) :
+    ['R','L'].map(k=>({name:'o'+k,tip:[0,0,-.045],radius:.24}));
+  mesh.userData.lod = d => { if (!lo) return; const near = d < 11 * K.scale; hi.visible = near; lo.visible = !near;
+    // Ultra casts the close sculpt's silhouette rather than the simplified distant mesh.
+    if(shadow){
+      if(U.uDet.value>.5&&d<8*K.scale){highShadow ||= c.sh ||= onlyShape(c,M); if(shadow.geometry!==highShadow)shadow.geometry=highShadow;}
+      else if(shadow.geometry!==lowShadow)shadow.geometry=lowShadow;
+    }
+  }; mesh.scale.set(K.scale * (kind === 'boss' ? 1.2 : 1), K.scale, K.scale * (kind === 'boss' ? 1.2 : 1));
   const sc = 1 + (depth - 1) * .22; return { kind, K, mesh, bones, hp: K.hp * sc, max: K.hp * sc, dmg: K.dmg * (1 + (depth - 1) * .16), st: 'idle', t: 0, ph: Math.random() * 9, v: new V3(), yaw: Math.random() * 6.3, alive: true, shield: !!K.vars?.[vi].shield, weapon: K.cast ? 'staff' : K.vars ? K.vars[vi].weapon || 'sword' : '', move: 0, cd: 0, atk: 0, kb: new V3() };
 }
 const E = (b, x, y, z, k) => { b.rotation.x += (x - b.rotation.x) * k; b.rotation.y += (y - b.rotation.y) * k; b.rotation.z += (z - b.rotation.z) * k; };
