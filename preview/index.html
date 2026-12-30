@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en" data-bell-preview><head><meta charset="utf-8"><base href="../game/"><title>The Drowned Bell | Hollowmarch</title>
+<meta name="claude:search" content="Hollowmarch, a first-person 3D dungeon crawler for PC with keyboard, mouse or gamepad. Explore generated crypts by torchlight, fight skeletons with sword, block and firebolt, find the key, choose boons, gather loot and face a horned boss. Dark realistic look with detailed stone, volumetric fog and shadows. Action RPG, roguelike, similar to classic dungeon crawlers.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grenze+Gotisch:wght@400;600&family=Alegreya+Sans:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:dark;--ink:#efe4d2;--dim:#b5a68f;--fire:#ff8a3c;--blood:#b3261e;--moss:#7d9a4a;--ice:#5b8fc7;--stone:#15110eee}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#0a0807;color:var(--ink);font:17px/1.45 "Alegreya Sans",system-ui,sans-serif;overflow:hidden;user-select:none}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+.scr{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;gap:14px;padding:5vh 6vw;background:linear-gradient(90deg,#090706f2,#0907068c 46%,#09070600 78%);overflow:auto}
+[hidden]{display:none!important}
+h1,h2{font-family:"Grenze Gotisch",serif;font-weight:600;line-height:1;margin:0}h1{font-size:clamp(60px,10vw,132px);text-shadow:0 0 60px #ff7a2a66}h2{font-size:46px}
+p{margin:0;max-width:33em;color:var(--dim)}button,select,input{font:inherit;color:inherit}
+button{display:block;background:none;border:0;padding:9px 0;min-height:44px;text-align:left;font-size:22px;cursor:pointer;width:max-content;color:var(--ink)}button:hover,button:focus-visible{color:var(--fire);outline:none;text-shadow:0 0 22px #ff7a2a88}button:focus-visible{text-decoration:underline;text-underline-offset:6px}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 20px;margin:6px 0;font-size:16px;color:var(--dim)}dt{color:var(--ink);font-weight:700}dd{margin:0}
+.set{display:grid;grid-template-columns:170px 220px;gap:8px 16px;align-items:center}select{background:#1d1713;border:1px solid #4d3d30;padding:8px;min-height:40px}input[type=range]{accent-color:var(--fire);width:100%}
+#intro{position:fixed;inset:0;z-index:9;background:#0b0807;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:min(34px,5vh);cursor:pointer;transition:opacity .5s}#intro.out{opacity:0;pointer-events:none}
+#intro *{animation-play-state:paused}#intro.go *{animation-play-state:running}
+#disc{position:relative;width:min(300px,46vh);aspect-ratio:1;border-radius:50%;background:#e0a04a;overflow:hidden;box-shadow:0 0 0 min(8px,1.2vh) #efe4d2,0 0 120px #ff7a2a40;animation:in-disc .55s cubic-bezier(.2,1.5,.4,1) both}
+#beav{position:absolute;left:8%;top:14%;width:84%;transform-origin:50% 100%;animation:in-beav .75s .38s cubic-bezier(.25,1.45,.45,1) both,nod .5s 2.35s ease-in-out}#beav img{display:block;width:100%;height:auto}
+#beav b{position:absolute;border-radius:50%;background:#a98b78;border:min(3px,.45vh) solid #4a352a;border-bottom-width:min(5px,.75vh);transform-origin:50% 0;animation:blink .2s 1.3s ease-in-out both,blink .2s 1.58s ease-in-out,blink .2s 2.75s ease-in-out}
+#intro p{font-size:clamp(28px,4.6vw,54px);line-height:1.1;font-weight:700;color:var(--ink);max-width:none;text-align:center;animation:in-name .5s .95s ease-out both}
+@keyframes in-disc{from{transform:scale(0)}}@keyframes in-beav{from{transform:translateY(105%)}}@keyframes in-name{from{opacity:0;transform:translateY(22px)}}@keyframes blink{0%,100%{transform:scaleY(0)}40%,60%{transform:scaleY(1)}}@keyframes nod{30%{transform:rotate(-5deg)}70%{transform:rotate(4deg)}}
+#studio{position:absolute;right:30px;bottom:26px;display:flex;align-items:center;gap:14px;font-size:16px;line-height:1.2;color:var(--dim)}#studio strong{display:block;font-size:21px;color:var(--ink)}#studio img{display:block}
+#load i{display:block;height:3px;width:min(420px,70vw);background:#33271e}#load i b{display:block;height:100%;width:0;background:var(--fire)}
+#hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 1px 4px #000}
+#x{position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px;border-radius:50%;background:#fff9;box-shadow:0 0 3px #000}
+#bars{position:absolute;left:30px;bottom:28px;width:min(330px,40vw);display:grid;gap:7px}.bar{height:9px;background:#0a0706cc;border:1px solid #6b584677;position:relative}.bar b{position:absolute;inset:0;transform-origin:0;background:var(--c);transition:transform .12s}.bar.hp{height:19px}.bar span{position:absolute;inset:0;font-size:14px;line-height:17px;text-align:center;font-weight:700}
+#stat{font-size:16px;color:var(--dim)}#stat b{color:var(--ink)}
+#belt{position:absolute;right:30px;bottom:28px;display:flex;gap:20px;font-size:16px;text-align:center}#belt div{width:62px}#belt svg{display:block;width:44px;height:44px;margin:0 auto 2px;overflow:visible}#belt kbd{font:700 14px "Alegreya Sans";color:var(--dim);display:block}
+#haskey{position:absolute;right:30px;bottom:142px;width:144px;text-align:center;font-size:16px;color:#ffdf8f}#haskey svg{display:block;width:58px;height:34px;margin:0 auto 3px;filter:drop-shadow(0 0 7px #ffb63c99)}
+#foe{position:absolute;top:28px;left:50%;transform:translateX(-50%);width:min(440px,44vw);text-align:center;font-size:18px}#foe .bar{height:8px;margin-top:4px}
+#goal{position:absolute;left:30px;top:26px;max-width:300px}#goal strong{font:600 28px/1.1 "Grenze Gotisch";display:block}#goal span{color:var(--dim)}
+#map{position:absolute;right:26px;top:24px;width:190px;height:190px;border-radius:50%;background:#0a0706a8;border:1px solid #6b584688}
+#ask{position:absolute;left:50%;top:60%;transform:translateX(-50%);font-size:19px;text-align:center;white-space:pre-line}#ask kbd{font:700 17px "Alegreya Sans";background:#efe4d2;color:#17110d;padding:1px 9px;border-radius:3px;text-shadow:none}
+#msg{position:absolute;left:50%;top:27%;transform:translateX(-50%);font:600 clamp(34px,5vw,62px)/1.05 "Grenze Gotisch";text-align:center;opacity:0;transition:opacity .7s;width:90vw}#log{position:absolute;left:30px;bottom:150px;font-size:16px;color:var(--ink)}#log div{animation:lg 5s forwards}@keyframes lg{75%{opacity:1}to{opacity:0}}
+.dmg{position:absolute;font:700 23px "Alegreya Sans";animation:dm .8s forwards;color:#ffe2b0}.dmg.crit{font-size:34px;color:var(--fire)}@keyframes dm{to{transform:translateY(-54px);opacity:0}}#fps{position:absolute;right:30px;top:222px;font-size:14px;color:var(--dim);text-align:right;white-space:pre}
+#perk{background:#090706c9;align-items:center;text-align:center}#cards{display:flex;gap:18px;flex-wrap:wrap;justify-content:center}#cards button{width:250px;min-height:190px;padding:22px;background:#1b1511;border:1px solid #5a4636;text-align:center;font-size:17px;color:var(--dim);white-space:normal}#cards button strong{display:block;font:600 30px/1.05 "Grenze Gotisch";color:var(--ink);margin-bottom:10px}#cards button:hover,#cards button:focus-visible{border-color:var(--fire);background:#291c13;text-decoration:none}
+#perk{outline:0}#cards[inert]{opacity:.3}#sure{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(430px,88vw);padding:26px 28px;background:#1b1511;border:1px solid var(--fire);box-shadow:0 14px 60px #000c}#sure strong{display:block;font:600 36px/1.05 "Grenze Gotisch";margin-bottom:8px}#sure p{margin:0 0 10px}#sure p.w{color:#ffb98a}#sure div{display:flex;gap:14px;justify-content:center;margin-top:18px}#sure button{min-width:120px;padding:9px 18px;border:1px solid #5a4636;text-align:center}#sure button:hover,#sure button:focus-visible{border-color:var(--fire);background:#291c13;text-decoration:none}
+#trip{position:fixed;inset:0;background:#060504;overflow:hidden;cursor:none;transition:opacity .3s}#trip.out{opacity:0}#trip img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .35s}#trip img.in{opacity:1;animation:drift 16s ease-out both}@keyframes drift{from{transform:scale(1.09)}to{transform:scale(1)}}#trip::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#060504f5 0,#060504b8 22%,#06050400 52%)}
+#trip div{position:absolute;z-index:1;left:6vw;right:6vw;bottom:5.5vh;display:grid;gap:5px}#trip #tf{font-size:18px;color:var(--dim)}#trip strong{font:600 clamp(38px,4.8vw,74px)/.95 "Grenze Gotisch";text-shadow:0 2px 24px #000}#trip p{font-size:21px;line-height:1.4;color:var(--ink);max-width:36em;min-height:1.4em;margin:5px 0 9px;text-shadow:0 1px 8px #000}#trip i{display:block;height:3px;background:#5a463688;overflow:hidden}#trip i b{display:block;height:100%;background:var(--fire);transform:scaleX(0);transform-origin:0;transition:transform .25s}#trip small{font-size:15px;color:var(--dim);display:flex;justify-content:space-between;min-height:1.5em}#tn2{color:var(--ink);font-size:18px}
+#tale{position:fixed;left:0;right:0;bottom:15vh;z-index:3;text-align:center;font:600 clamp(26px,3vw,46px)/1.15 "Grenze Gotisch",serif;color:var(--ink);text-shadow:0 2px 18px #000,0 0 3px #000;padding:0 8vw;opacity:0;transition:opacity .8s;pointer-events:none}#tale.on{opacity:1}#skip{position:fixed;right:34px;bottom:28px;z-index:3;font-size:15px;color:var(--dim);text-shadow:0 1px 6px #000}
+@media(prefers-reduced-motion:reduce){.dmg,#log div{animation-timing-function:steps(1,end)}#beav,#disc,#beav b{animation:none!important}#beav b{display:none}#intro p{animation:none!important}#trip img.in{animation:none}}
+@media(max-width:760px){#haskey{right:16px;bottom:122px;width:130px}#goal{max-width:46vw}#map{width:120px;height:120px}#fps{top:150px}#bars{left:16px;bottom:16px}#belt{right:16px;bottom:16px;gap:6px}}
+</style><link rel="stylesheet" href="./interface.css"></head><body>
+<canvas id="c"></canvas>
+<div id="intro"><div id="disc"><div id="beav"><img src="./beaver.png" alt="" width="420" height="477"><b style="left:33.3%;top:26.2%;width:17.4%;height:15.4%"></b><b style="left:73.2%;top:25.6%;width:18.2%;height:15.2%"></b></div></div><p>Bucktooth Beaver Games</p></div>
+<script>
+// Studio intro. It starts once the picture is ready; heavy loading waits for the entrance to finish (window.introIn) so it stays smooth.
+{ const el = document.getElementById('intro'), pic = el.querySelector('img'), skip = new URLSearchParams(location.search).has('test'); let end;
+  const done = e => { if (!el.isConnected || el.className.includes('out')) return; e?.preventDefault?.(); clearTimeout(end); el.classList.add('out'); setTimeout(() => el.remove(), 520); entered(); };
+  let entered; window.introIn = new Promise(r => entered = r);
+  if (skip) { el.remove(); entered(); }
+  else { const go = () => { if (el.className) return; el.classList.add('go'); setTimeout(entered, 1900); end = setTimeout(done, 3900); }; pic.decode().then(go, go); setTimeout(go, 1500);
+    addEventListener('keydown', function k(e) { if (!el.isConnected) return removeEventListener('keydown', k, true); done(e); }, true); el.addEventListener('pointerdown', done); } }
+</script>
+<div id="hud" hidden><div id="x"></div><div id="goal"><strong></strong><span></span></div><div id="foe" hidden><span></span><div class="bar" style="--c:var(--blood)"><b></b></div></div>
+<canvas id="map" width="380" height="380"></canvas><div id="fps"></div><div id="msg"></div><div id="ask"></div><div id="log"></div><div id="nums"></div>
+<div id="bars"><div id="stat"><div class="progress-meta"><span id="levelText"></span><span id="goldText"></span></div><div class="xp-line"><i id="xpFill"></i></div><div class="weapon-meta"><strong id="weaponText"></strong><span id="damageText"></span></div></div>
+<div class="resource-row"><span class="resource-label">Health</span><div class="bar hp" style="--c:var(--blood)"><b></b><span></span></div></div><div class="resource-row"><span class="resource-label">Stamina</span><div class="bar" style="--c:var(--moss)"><b></b><span id="staminaValue"></span></div></div><div class="resource-row"><span class="resource-label">Mana</span><div class="bar" style="--c:var(--ice)"><b></b><span id="manaValue"></span></div></div></div>
+<div id="haskey" hidden><svg viewBox="0 0 58 34" aria-hidden="true"><g fill="none" stroke="#e9b64a" stroke-width="4"><circle cx="13" cy="17" r="9"/><path d="M22 17h31M43 17v9M51 17v11" stroke-linecap="round"/></g><circle cx="13" cy="17" r="3" fill="#fff0c0"/></svg>Key held</div>
+<div id="belt"><div aria-label="Health potion"><kbd>Q</kbd><svg viewBox="0 0 44 44"><path d="M17 4h10v9l8 14a9 9 0 0 1-8 13H17a9 9 0 0 1-8-13l8-14z" fill="#2a1a16" stroke="#cbb89b" stroke-width="2"/><path d="M12 26h20l2 4a7 7 0 0 1-7 8H17a7 7 0 0 1-7-8z" fill="#c22c22"/></svg><strong>Potion</strong><span id="pots"></span></div><div aria-label="Firebolt"><kbd>F</kbd><svg viewBox="0 0 44 44"><path d="M22 3c3 9 12 12 12 24a12 12 0 0 1-24 0c0-7 5-9 6-15 3 2 4 5 4 8 2-4 3-10 2-17z" fill="#ff8a3c"/><path d="M22 22c1 5 6 6 6 11a6 6 0 0 1-12 0c0-4 5-6 6-11z" fill="#ffe0a0"/></svg><strong>Firebolt</strong><span id="bolt"></span></div></div></div>
+<div id="tale" role="status"></div><div id="skip" hidden>Space or click to skip</div>
+<section class="scr" id="load"><h1>Hollowmarch</h1><p id="lt">Quarrying stone…</p><i><b></b></i><div id="studio"><img src="./studio-logo.png" alt="" width="84" height="84"><span>Created by<strong>Bucktooth Beaver Games</strong></span></div></section>
+<section id="trip" hidden><img id="tp" alt=""><div role="status"><span id="tf"></span><strong id="th"></strong><p id="tt"></p><i id="tripProgress" role="progressbar" aria-label="Dungeon loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><b id="tb"></b></i><small><span id="ts"></span><span id="tn2"></span></small></div></section>
+<section class="scr" id="menu" hidden><div class="menu-shell"><h1>Hollowmarch</h1><p>The Drowned Bell · Cross the water and press E at the chest beneath the bell. Follow the gold trail to the Keybearer.</p>
+<div class="menu-actions"><button id="go">Enter the bell chamber</button><button id="cont" hidden>Continue</button><button id="opt">Settings</button></div>
+<dl><dt>W A S D</dt><dd>Move, with Shift to run and Space to dodge</dd><dt>Left mouse</dt><dd>Swing. Hold for a heavy blow</dd><dt>Right mouse</dt><dd>Block. Time it late to parry</dd><dt>F, Q, E</dt><dd>Firebolt, drink potion, interact</dd><dt>V</dt><dd>Look over your sword</dd><dt>Esc / P</dt><dd>Pause and view equipment</dd></dl></div></section>
+<section class="scr" id="pause" hidden><div class="pause-shell surface"><div class="pause-actions"><h2>Paused</h2><button id="res">Resume</button><button id="opt2">Settings</button><button id="quit">Abandon run</button></div><section class="equipment-panel" aria-labelledby="equipHeading"><h3 id="equipHeading">Equipment</h3><div class="equipped"><span>Equipped weapon</span><strong id="pauseWeapon"></strong><span id="pauseDamage"></span></div><dl><dt>Level</dt><dd id="pauseLevel"></dd><dt>Gold</dt><dd id="pauseGold"></dd><dt>Potions</dt><dd id="pausePots"></dd><dt>Floor key</dt><dd id="pauseKey"></dd><dt>Health</dt><dd id="pauseHealth"></dd><dt>Stamina</dt><dd id="pauseStamina"></dd><dt>Mana</dt><dd id="pauseMana"></dd><dt>Damage reduction</dt><dd id="pauseArmour"></dd><dt>Critical chance</dt><dd id="pauseCrit"></dd></dl></section></div></section>
+<section class="scr" id="sets" hidden><div class="settings-shell surface"><h2>Settings</h2><div class="set"><label for="q">Quality</label><select id="q"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option><option value="3">Ultra</option></select><label for="auto">Hold 60 fps</label><span><input type="checkbox" id="auto"> <label for="auto">lower resolution when needed</label></span><label for="gore">Wounds</label><select id="gore"><option value="0">None</option><option value="1">Cuts</option><option value="2">Cuts and lost limbs</option></select><label for="sens">Mouse speed</label><input type="range" id="sens" min=".2" max="3" step=".05"><label for="fov">Field of view</label><input type="range" id="fov" min="60" max="100" step="1"><label for="bri">Brightness</label><input type="range" id="bri" min=".6" max="2" step=".05"><label for="vol">Volume</label><input type="range" id="vol" min="0" max="1" step=".05"><label for="shk">Camera motion</label><input type="range" id="shk" min="0" max="1" step=".1"></div><p id="tn">All settings apply straight away.</p><div class="settings-actions"><button id="full">Toggle full screen</button><button id="back">Back</button></div></div></section>
+<section class="scr" id="perk" tabindex="-1" hidden><h2>Choose a boon</h2><div id="cards"></div><div id="sure" role="alertdialog" aria-labelledby="sn" aria-describedby="sd sw" hidden><strong id="sn"></strong><p id="sd"></p><p class="w" id="sw">Are you sure? This can't be changed once you confirm.</p><div><button id="yes">Yes</button><button id="no">No</button></div></div></section>
+<section class="scr" id="end" hidden><div class="end-shell surface"><h2 id="et"></h2><p id="es"></p><div><button id="deeper">Go deeper</button><button id="again">New run</button></div></div></section>
+<script type="importmap">{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+    "rapier": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs",
+    "./main.js": "../preview/main.js",
+    "./materials.js": "../preview/materials.js",
+    "./world.js": "../preview/world.js",
+    "./vault.js": "../preview/vault.js",
+    "./bell-shrine.js": "../preview/bell-shrine.js",
+    "../preview/tale.js": "./tale.js",
+    "../preview/weapons.js": "./weapons.js",
+    "../preview/atmosphere.js": "./atmosphere.js",
+    "../preview/physics.js": "./physics.js",
+    "../preview/textures.js": "./textures.js",
+    "../preview/town.js": "./town.js",
+    "../preview/assets.js": "./assets.js",
+    "../preview/viewfeel.js": "./viewfeel.js",
+    "../preview/post.js": "./post.js",
+    "../preview/camp.js": "./camp.js",
+    "../preview/actor-light.js": "./actor-light.js",
+    "../preview/props.js": "./props.js",
+    "../preview/spaces.js": "./spaces.js",
+    "../preview/arms.js": "./arms.js",
+    "../preview/fx.js": "./fx.js",
+    "../preview/combat.js": "./combat.js",
+    "../preview/body.js": "./body.js",
+    "../preview/actors.js": "./actors.js",
+    "../preview/hands.js": "./hands.js",
+    "../preview/idle.js": "./idle.js",
+    "../preview/loading.js": "./loading.js",
+    "../preview/chest.js": "./chest.js"
+  }
+}</script>
+<script type="module" src="../preview/main.js"></script></body></html>
