@@ -4,6 +4,8 @@ import { generate } from '../game/world.js';
 for (let seed = 0; seed < 1000; seed++) {
   const {rooms, F, id, start, exit, open} = generate(seed, 1, true);
   const bell = rooms.find(o => o.belfry);
+  const mill=rooms.find(o=>o.piece?.name==='The Tideworks');
+  assert(mill, 'Missing Tideworks on seed '+seed);
   assert(bell && F.o[id(bell.cx,bell.cz)] === 'C', 'Missing bell on seed ' + seed);
   const reached = new Set([id(start.cx,start.cz)]);
   const queue = [[start.cx,start.cz]];
@@ -14,6 +16,6 @@ for (let seed = 0; seed < 1000; seed++) {
       queue.push([a,b]);
     }
   }
-  for(const o of [bell,exit]) assert(reached.has(id(o.cx,o.cz)), 'Unreachable on seed ' + seed);
+  for(const o of [bell,exit,mill,{cx:mill.cx-2,cz:mill.cz},{cx:mill.cx+2,cz:mill.cz}]) assert(reached.has(id(o.cx,o.cz)), 'Unreachable on seed ' + seed);
 }
-console.log('1,000 first floors with reachable bell and exit');
+console.log('1,000 first floors with reachable bell, both sluices, Lockkeeper and exit');

@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { surf, glow, U, TILE } from './materials.js';
 export const N = 40, C = 3, CH = 5, LT = 8, G = N * LT;
 export const rng = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+import { tideworks, WORKS } from './tideworks.js';
 import { chapel } from './chapel.js';
 import { bellShrine } from './bell-shrine.js';
 import { Vaults } from './vault.js';
@@ -298,6 +299,7 @@ export function generate(seed, depth, planOnly = false) {
   if (boss) { put(9, 9); rooms[0].h = 8.2; } { const bag = shuffle([...PIECES], r);
     // Keep the other two draws unique and their relative order stable.
     if (depth === 1) bag.unshift(...bag.splice(bag.findIndex(p => p.name === 'The Cistern'), 1));
+    if (depth === 1) bag.splice(1,0,WORKS);
     for (let i = 0; i < (boss ? 2 : 3); i++) { const q = pieceGrid(bag[i], r), n = rooms.length; put(q.m[0].length, q.m.length); if (rooms.length > n) Object.assign(rooms[n], { piece: bag[i], grid: q, h: depth === 1 && i === 0 ? 10.8 : bag[i].h || 6.6, belfry: depth === 1 && i === 0 }); } } for (let i = 0; i < 40 && rooms.length < 12; i++) put(ri(3, 7), ri(3, 7));
   for (const o of rooms) for (let z = o.z; z < o.z + o.d; z++) for (let x = o.x; x < o.x + o.w; x++) { H[id(x, z)] = o.h; room[id(x, z)] = o.i; }
   const link = (a, b) => { let x = a.cx, z = a.cz; const f = r() < .5, dig = () => { if (!H[id(x, z)]) H[id(x, z)] = 3.4; }; const gx = () => { while (x !== b.cx) { x += Math.sign(b.cx - x); dig(); } }, gz = () => { while (z !== b.cz) { z += Math.sign(b.cz - z); dig(); } }; f ? (gx(), gz()) : (gz(), gx()); };
@@ -365,11 +367,17 @@ export function generate(seed, depth, planOnly = false) {
     const cages = { hall: 3, start: 1, exit: 2, store: 1, boss: 6, set: 2, treasure: 1 }[o.type] || 0; for (let i = 0, t = 0; i < cages && t < 30; t++) { const x = (o.x + .5 + d2() * (o.w - 1)) * C, z = (o.z + .5 + d2() * (o.d - 1)) * C, h = o.vy(x, z); if (h < 5 || !plain(x, z, .9) || o.columns.some(c => Math.hypot(c[0] - x, c[1] - z) < 1.1) || vaults.skies.some(c => Math.hypot(c[0] - x, c[1] - z) < 1.8)) continue; const low = Math.min(2.5 + d2() * 1.1, h - 2.1), m = Math.round((h - low - 1.27) / .062); hangCage(x,low,z,m,d2()*6); i++; }
     if (o.type === 'hall' && o.w * o.d >= 16) for (let t = 0; t < 24; t++) { const x = (o.x + .6 + d2() * (o.w - 1.2)) * C, z = (o.z + .6 + d2() * (o.d - 1.2)) * C; if (plain(x, z, 1.3) && solids.every(s => Math.hypot(s.x - x, s.z - z) > s.r + 1.9) && Math.max(Math.abs(x - o.cx * C - 1.5), Math.abs(z - o.cz * C - 1.5)) > 2) { const a = d2() * 6; add(pr('wheel'), x, 0, z, a); for (const s of [-.45, 0, .45]) solids.push({ x: x + Math.cos(a) * s, z: z - Math.sin(a) * s, r: .42 }); break; } } };
   for (const o of rooms) { let w = shuffle(walls(o), r); const X = o.cx * C + 1.5, Z = o.cz * C + 1.5, take = () => w.pop();
+    o.mill = o.piece === WORKS;
     vaults.room(o, (x, z) => plain(x, z, .6) && [[1, 1], [1, -1], [-1, 1], [-1, -1]].every(([a, b]) => plain(x + a, z + b, .1)) && Math.max(Math.abs(x - X), Math.abs(z - Z)) > 1.2, d2); for (const [x, z] of o.columns) { add(pr('column', +o.spring.toFixed(2)), x, 0, z, 0); solid(x, z, .52, 1); }
     if (o.type === 'exit') { const b = w.findIndex(([x, z]) => Math.abs(x - X) < 2 || Math.abs(z - Z) < 2), e = w.splice(Math.max(0, b), 1)[0]; exitPos = { x: e[0] + e[2] * .7, z: e[1] + e[3] * .7, ry: Math.atan2(e[2], e[3]) }; add(pr('gate'), e[0] + e[2] * .22, 0, e[1] + e[3] * .22, exitPos.ry); for (const s of [-1, 1]) { const bx = e[0] + e[2] * 1.1 + e[3] * s * 1.95, bz = e[1] + e[3] * 1.1 + e[2] * s * 1.95; add(pr('brazier'), bx, 0, bz); flames.push([bx, 1.42, bz, 1.7]); light(bx, 1.75, bz, 1.2); solid(bx, bz, .42); } }
     if (o.type === 'boss') { add(pr('ritualInlay'),X,.0,Z); for (const [a, b] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) { const bx = X + a * 2.9, bz = Z + b * 2.9; add(pr('brazier'), bx, 0, bz, 0, 1.3); flames.push([bx, 1.85, bz, 2.4]); light(bx, 2.2, bz, 3, th.torch, 18); solid(bx, bz, .55); } }
     for (const [sx, sz, qx, qz] of [[1, 1, o.x, o.z], [-1, 1, o.x + o.w, o.z], [1, -1, o.x, o.z + o.d], [-1, -1, o.x + o.w, o.z + o.d]]) if (d2() < .75) { const m = new M4().makeBasis(new V3(sx, -.12, 0), new V3(0, -.12, sz), new V3(0, 1, 0)); m.setPosition(qx * C + sx * .02, o.spring - .1 - d2() * .4, qz * C + sz * .02); const c = proto(P.web())[0]; (ck(qx * C + sx, qz * C + sz).b.web ||= { p: [], n: [], u: [], g: [] }).g.push(c.g.applyMatrix4(m)); }
     const nT = Math.max(2, Math.round((o.w + o.d) * (o.type === 'boss' ? .3 : o.type === 'set' ? .5 : .36))); const used = []; for (let i = 0; i < w.length && used.length < nT; i++) { const e = w[i]; if (used.every(u => Math.hypot(u[0] - e[0], u[1] - e[1]) > 6.5)) { used.push(e); const q = Math.max(0, fy(e[0] + e[2] * .5, e[1] + e[3] * .5)); torch(e[0], Math.min(2.05 + q, o.h - 1.0), e[1], e[2], e[3]); } } w = w.filter(e => !used.includes(e)); const lofty = w.slice(); w = w.filter(e => plain(e[0] + e[2] * 1.2, e[1] + e[3] * 1.2));
+    if (o.mill) {
+      furnish(o);
+      o.works=tideworks({add,at,bev,proto,pr,solid,mats,group,light,flames},X,Z);
+      continue;
+    }
     if (o.belfry) o.ledger = chapel({ add, at, bev, proto, pr, light, mats, solid }, X, Z);
     if (o.belfry) bellShrine({ add, at, bev, proto, light, pr, taper, random: rng(seed ^ 1931) }, X, Z);
     if (o.type === 'set' || o.shape) furnish(o); const bn = Math.min(3, w.length >> 2); for (let i = 0; i < bn && o.h > 4; i++) { const e = take(); if (e) add(pr('banner'), e[0] + e[2] * .05, Math.min(o.h - .7, 3.6), e[1] + e[3] * .05, Math.atan2(e[2], e[3])); }
@@ -444,7 +452,7 @@ export function generate(seed, depth, planOnly = false) {
     for (const m of c.g.children) for (const n in m.geometry.attributes) m.geometry.attributes[n].onUpload(freed); for(const o of c.objs)c.g.add(o); }
   const bmesh = {}; for (const b of breakables) { (bmesh[b.k] ||= []).push(b); } const insts = [];
   for (const k in bmesh) { const l = bmesh[k]; for (const { m, g } of pr(k)) { const im = new THREE.InstancedMesh(g, mats[m], l.length); im.castShadow = im.receiveShadow = true; im.userData.l = l; insts.push(im); l.forEach((b, i) => { b.m = new M4().compose(new V3(b.x, 0, b.z), new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), b.ry), new V3(b.s, b.s, b.s)); im.setMatrixAt(i, b.m); }); im.computeBoundingSphere(); group.add(im); } }
-  const W = { seed, depth, th, boss, H, room, rooms, start, exit, exitPos, open, id, flow, mats, group, chunks, solids, lights, flames, breakables, chests, spawns, tall, drips, decor, chains: hung, skies: vaults.skies, insts, F, isOpen, shut, secrets: hid, fy: (x, z) => F.at(x, z) };
+  const W = { works: rooms.find(o=>o.works)?.works, seed, depth, th, boss, H, room, rooms, start, exit, exitPos, open, id, flow, mats, group, chunks, solids, lights, flames, breakables, chests, spawns, tall, drips, decor, chains: hung, skies: vaults.skies, insts, F, isOpen, shut, secrets: hid, fy: (x, z) => F.at(x, z) };
   const bk = new Map(); for (const s of solids) { for (let z = (s.z - 1.2) / C | 0; z <= ((s.z + 1.2) / C | 0); z++) for (let x = (s.x - 1.2) / C | 0; x <= ((s.x + 1.2) / C | 0); x++) { const k = id(x, z); bk.has(k) ? bk.get(k).push(s) : bk.set(k, [s]); } } W.bk = bk;
   bake(W); W.traps = new Traps(W, F, kit); return W;
 }

@@ -24,6 +24,7 @@ import { loadPhysics, Props, Bits } from './physics.js';
 const $ = i => document.getElementById(i), V3 = THREE.Vector3, clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t, qs = new URLSearchParams(location.search);
 // The playable preview never reads or overwrites campaign saves.
 const bellPreview = document.documentElement.hasAttribute('data-bell-preview') || qs.has('bell');
+let millStart = bellPreview && qs.has('tide');
 const slot = k => bellPreview ? 'bell-preview.' + k : k;
 const store = { get: k => { try { return JSON.parse(localStorage.getItem(slot(k))); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(slot(k), JSON.stringify(v)); } catch {} } };
 const S = Object.assign({ q: 2, gore: 2, auto: true, sens: 1, fov: 78, bri: 1, vol: .7, shk: 1 }, store.get('hm.set')); let save = store.get('hm.run');
@@ -60,7 +61,7 @@ function stirring(p) { const near = (x, z, r) => (x - p.x) ** 2 + (z - p.z) ** 2
 let frameNo = 0;
 addEventListener('resize', resize);
 // ---------------------------------------------------------------- player
-const newPlayer = () => ({ x: 0, z: 0, y: 1.66, gy: 0, vy: 0, vx: 0, vz: 0, yaw: 0, pitch: 0, hp: 100, max: 100, st: 100, stm: 100, mp: 60, mpm: 60, dmg: 20, wn: 'Pitted Arming Sword', arm: 0, lvl: 1, xp: 0, gold: 0, pots: 2, kills: 0, crit: .08, leech: 0, bolt: 32, speed: 1, thorns: 0, regen: 0, depth: 1, seed: bellPreview ? 2 : Math.random() * 1e6 | 0 });
+const newPlayer = () => ({ x: 0, z: 0, y: 1.66, gy: 0, vy: 0, vx: 0, vz: 0, yaw: 0, pitch: 0, hp: 100, max: 100, st: 100, stm: 100, mp: 60, mpm: 60, dmg: 20, wn: 'Pitted Arming Sword', arm: 0, lvl: 1, xp: 0, gold: 0, pots: 2, kills: 0, crit: .08, leech: 0, bolt: 32, speed: 1, thorns: 0, regen: 0, depth: 1, atMill: millStart, seed: bellPreview ? 2 : Math.random() * 1e6 | 0 });
 const TMP = ['x', 'z', 'vx', 'vz', 'gy', 'vy']; const keep = () => { if (arms) P.inj = { R: arms.R.dump(), L: arms.L.dump(), B: body.dump() }; save = JSON.parse(JSON.stringify(P)); delete save.anim; store.set('hm.run', save); $('cont').hidden = false; };
 const need = l => 40 + l * 32;
 const PERKS = [['Oxblood', 'Gain 25 maximum health and heal it now.', p => { p.max += 25; p.hp += 25; }], ['Whetted Edge', 'Your weapon deals 18% more damage.', p => p.dmg *= 1.18], ['Leech Iron', 'Each hit restores 2 health.', p => p.leech += 2], ['Kindled Veins', 'Firebolt deals 45% more damage.', p => p.bolt *= 1.45], ['Deep Lungs', 'Gain 30 maximum stamina.', p => p.stm += 30], ['Cruel Eye', 'Critical chance rises by 10%.', p => p.crit += .1], ['Warded Skin', 'Take 10% less damage.', p => p.arm = 1 - (1 - p.arm) * .9], ['Ember Well', 'Gain 25 mana, and it returns faster.', p => { p.mpm += 25; p.regen += 1.5; }], ['Fleet Foot', 'Move 9% faster.', p => p.speed *= 1.09], ['Bitter Plate', 'Attackers you block take 12 damage.', p => p.thorns += 12]];
@@ -74,7 +75,10 @@ function build(depth) {
   W.spawns.forEach((s, i) => { const e = makeEnemy(s.kind, i, depth); e.x = s.x; e.z = s.z; e.home = [s.x, s.z]; e.y = W.fy(s.x, s.z); e.safe = [s.x, s.z]; e.mesh.position.set(s.x, e.y, s.z); pose(e, 1); scene.add(e.mesh); foes.push(e); });
   W.chests.forEach(c => { const b = makeChest(); b.g.position.set(c.x, c.y || 0, c.z); b.g.rotation.y = c.ry; objs.add(b.g); chests.push({ ...c, ...b, open: 0, t: 0 }); });
   const s = W.start; P.x = s.cx * C + 1.5; P.z = s.cz * C + 1.5; collide(W, P, .5); let best = -1; for (let i = 0; i < 32; i++) { const a = i / 32 * 6.283; let d = 0; while (d < 25 && los(W, P.x, P.z, P.x - Math.sin(a) * d, P.z - Math.cos(a) * d)) d += .6; if (d > best) { best = d; P.yaw = a; } } P.pitch = 0; P.gy = P.vy = 0; P.safe = [P.x, P.z]; P.vx = P.vz = 0; P.key = false; P.depth = depth;
-  if (bellPreview && W.bell) {
+  if (bellPreview && P.atMill && W.works) {
+    P.x=W.works.x; P.z=W.works.z+10.8; P.yaw=0; P.pitch=.13;
+    P.safe=[P.x,P.z];
+  } else if (bellPreview && W.bell) {
     P.x = W.bell.x + 1.6;
     P.z = W.bell.z + 9;
     collide(W, P, .5);
@@ -86,7 +90,7 @@ function build(depth) {
 }
 function anim() { return P.anim ||= { st: 'idle', t: 0, combo: 0, block: 0, bt: 9, bob: 0, swayX: 0, swayY: 0, dash: 0, inv: 0, cast: 0, cd: 0, step: 0, hv: 0, regen: 0, land: 0 }; }
 function setup(fresh) { if (fresh) P = newPlayer(); else { P = { ...newPlayer(), ...save }; } delete P.anim; arms.R.load(P.inj?.R); arms.L.load(P.inj?.L); body.load(P.inj?.B); lash = 0; equip(); build(P.depth); keep(); }
-const arrive = d => { play(); hands.end(); anim().draw = .8; msg(W.th.name, d); goal(); clearTimeout(arrive.t); arrive.t = setTimeout(() => state === 'play' && tell(floorLine(P.depth), 5), d + 500); };
+const arrive = d => { play(); hands.end(); anim().draw = .8; msg(P.atMill && W.works ? "The Tideworks" : W.th.name, d); goal(); clearTimeout(arrive.t); arrive.t = setTimeout(() => state === 'play' && tell(floorLine(P.depth), 5), d + 500); };
 // ---------------------------------------------------------------- the story scenes. They use the game's own renderer and hands
 let tale = null; const raze = () => { clearCombatFX(); resetActorTorches(); W.blade?.removeFromParent(); phys?.free(); phys = null; scene.remove(W.group); sweepOld(); emptyOut(W); oldW = W; foes.forEach(e => { scene.remove(e.mesh); e.loose?.forEach(d => d.b.removeFromParent()); e.mesh.skeleton.dispose(); }); objs.clear(); foes = []; bolts = []; items = []; chests = []; gone = null; pool.forEach(l => l.intensity = 0); };
 async function play3(kind) { state = 'travel'; K.clear(); mouse = [0, 0]; for (const s of ['menu', 'pause', 'sets', 'end', 'perk', 'hud']) $(s).hidden = true; const F = post.fin.uniforms; F.uFade.value = 0; F.uHurt.value = F.uLow.value = hurt = 0; snd.start(); snd.set(S.vol); post.render(scene, cam); { const e = $('tale'); e.textContent = kind === 'open' ? 'Hollowmarch. The last night of autumn.' : 'Above ground, an hour later.'; e.style.transition = 'none'; e.style.opacity = 1; } await new Promise(r => setTimeout(r, 60));
@@ -121,14 +125,76 @@ addEventListener('keyup', e => K.delete(e.code)); addEventListener('blur', () =>
 addEventListener('mousemove', e => { if (state !== 'play') return; if (document.pointerLockElement || free) { const k = .0021 * S.sens; const mx = clamp(e.movementX, -250, 250), my = clamp(e.movementY, -250, 250); P.yaw -= mx * k; P.pitch = clamp(P.pitch - my * k, -1.45, 1.45); sx += mx; sy += my; } });
 addEventListener('mousedown', e => { if (state !== 'play') return; if (!document.pointerLockElement && !free) lock(); mouse[e.button === 2 ? 1 : 0] = 1; if (e.button === 0) P.anim && (anim().hv = 0); if (e.button === 2) { anim().bt = 0; } });
 addEventListener('mouseup', e => { mouse[e.button === 2 ? 1 : 0] = 0; if (state === 'play' && e.button === 0) release(); }); addEventListener('contextmenu', e => e.preventDefault());
-function act(c) { if (c === 'KeyQ') drink(); if (c === 'KeyF') bolt(); if (c === 'KeyV' && !hands.busy() && anim().st === 'idle') hands.start('turnover'); if (c === 'KeyE') interact(); if (c === 'Space') dash(); if (c === 'Escape' || c === 'KeyP') pause(); }
-let gp = {}; function pad(dt) { const g = navigator.getGamepads?.()[0]; if (!g) return [0, 0]; const b = i => g.buttons[i]?.pressed, ed = (i, f) => { if (b(i) && !gp[i]) f(); gp[i] = b(i); }, z = v => Math.abs(v) < .16 ? 0 : v; if (state === 'play') { P.yaw -= z(g.axes[2]) * dt * 2.9 * S.sens; P.pitch = clamp(P.pitch - z(g.axes[3]) * dt * 2.1 * S.sens, -1.45, 1.45); ed(0, dash); ed(2, interact); ed(3, drink); ed(5, bolt); ed(9, pause); const was = gp.rt; gp.rt = b(7); if (gp.rt && !was) { mouse[0] = 1; anim().hv = 0; } if (!gp.rt && was) { mouse[0] = 0; release(); } const wl = gp.lt; gp.lt = b(6); if (gp.lt && !wl) { mouse[1] = 1; anim().bt = 0; } if (!gp.lt && wl) mouse[1] = 0; } return [z(g.axes[0]), z(g.axes[1])]; }
+function act(c) { if (c === 'KeyR') undertow(); if (c === 'KeyQ') drink(); if (c === 'KeyF') bolt(); if (c === 'KeyV' && !hands.busy() && anim().st === 'idle') hands.start('turnover'); if (c === 'KeyE') interact(); if (c === 'Space') dash(); if (c === 'Escape' || c === 'KeyP') pause(); }
+let gp = {}; function pad(dt) { const g = navigator.getGamepads?.()[0]; if (!g) return [0, 0]; const b = i => g.buttons[i]?.pressed, ed = (i, f) => { if (b(i) && !gp[i]) f(); gp[i] = b(i); }, z = v => Math.abs(v) < .16 ? 0 : v; if (state === 'play') { P.yaw -= z(g.axes[2]) * dt * 2.9 * S.sens; P.pitch = clamp(P.pitch - z(g.axes[3]) * dt * 2.1 * S.sens, -1.45, 1.45); ed(0, dash); ed(2, interact); ed(3, drink); ed(5, bolt); ed(4, undertow); ed(9, pause); const was = gp.rt; gp.rt = b(7); if (gp.rt && !was) { mouse[0] = 1; anim().hv = 0; } if (!gp.rt && was) { mouse[0] = 0; release(); } const wl = gp.lt; gp.lt = b(6); if (gp.lt && !wl) { mouse[1] = 1; anim().bt = 0; } if (!gp.lt && wl) mouse[1] = 0; } return [z(g.axes[0]), z(g.axes[1])]; }
 // ---------------------------------------------------------------- actions
 function release() { const a = anim(); if (a.st !== 'idle' && !(a.st === 'swing' && a.t > .26)) { a.q = 1; return; } swing(a.hv > .38); }
 function swing(heavy) { const a = anim(), cost = heavy ? 30 : 13; if (P.st < 4) return; hands.cancel(); if (hands.a?.S === 'R') return; P.st = Math.max(0, P.st - cost); a.regen = .55; a.combo = heavy ? 3 : a.st === 'swing' ? (a.combo + 1) % 3 : 0; a.st = 'swing'; a.t = 0; a.done = false; a.heavy = heavy; a.q = 0; a.hv = 0; snd.play(heavy ? 'heavy' : 'swing'); }
 function dash() { const a = anim(); if (a.dash > 0 || P.st < 18 || state !== 'play') return; P.st -= 22; a.regen = .6; a.dash = .24; a.inv = .28; let [f, s] = wish(); if (!f && !s) f = -1; const l = Math.hypot(f, s), sn = Math.sin(P.yaw), cs = Math.cos(P.yaw); a.dx = (-sn * f + cs * s) / l; a.dz = (-cs * f - sn * s) / l; snd.play('swing', 0, .6); }
 function drink() { if (!P.pots || P.hp >= P.max || state !== 'play') { if (!P.pots) log('No potions left'); return; } if (hands.busy()) return; hands.start('drink', quaff, arms.L.stage ? 'R' : 'L'); snd.play('cork'); }
 function quaff() { if (!P.pots || P.hp <= 0) return; P.pots--; arms.R.mend(3); arms.L.mend(3); body.mend(3); P.hp = Math.min(P.max, P.hp + 45 + P.max * .1); snd.play('drink'); }
+function turnSluice(v) {
+  const w=W.works;
+  if (!w || v.closed || Math.hypot(P.x-v.x,P.z-v.z)>3) return;
+  v.closed=true;
+  snd.play('gate'); snd.noise(440,70,1.5,.14);
+  shake=Math.max(shake,.22);
+  if (w.valves.some(o=>!o.closed)) {
+    msg('One sluice remains',1800);
+  } else {
+    const e=makeEnemy('lockkeeper',0,1);
+    Object.assign(e,{x:w.x,z:w.z,y:0,home:[w.x,w.z],safe:[w.x,w.z],
+      kind:'brute',seen:true,lockkeeper:true,pulse:6});
+    e.mesh.position.set(e.x,0,e.z); pose(e,.01); scene.add(e.mesh);
+    foes.push(e); w.guardian=e; startle(e,.5);
+    groundFX(e.x,e.z,3,'dust',1); snd.play('growl'); foeBar(e);
+    msg('The Lockkeeper rises',2200);
+  }
+  goal();
+}
+function undertow(){
+  if(!P.undertow || state!=='play')return;
+  if(P.tideCd>0){ log('Undertow · '+Math.ceil(P.tideCd)+'s');return; }
+  P.tideCd=14;
+  U.uToll.value.set(P.x,P.z,T);
+  combatFX.pulse(new V3(P.x,P.gy+.55,P.z),'frost',2,.85);
+  snd.noise(75,1250,.58,.23); snd.tone(175,55,1,.15);
+  let n=0;
+  for(const e of foes){
+    if(!e.alive || Math.abs(e.y-P.gy)>2.4) continue;
+    const x=e.x-P.x,z=e.z-P.z,r=Math.max(.01,Math.hypot(x,z));
+    if(r>6 || !los(W,P.x,P.z,e.x,e.z))continue;
+    e.slow=Math.max(e.slow||0,4);
+    damage(e,18,{x:x/r,z:z/r},false,1.6);
+    n++;
+  }
+  log('Undertow · '+n+' caught');
+}
+function millStep(dt){
+  if(P.tideCd>0)P.tideCd=Math.max(0,P.tideCd-dt);
+  const w=W.works;
+  if(w){
+    w.tick(dt,P);
+    const inside=Math.max(Math.abs(P.x-w.x),Math.abs(P.z-w.z))<13.6;
+    if(w.inside!==inside){w.inside=inside;goal();}
+    const e=w.guardian;
+    if(e?.alive && Math.hypot(e.x-P.x,e.z-P.z)<12 && los(W,P.x,P.z,e.x,e.z)){
+      foeBar(e);
+      e.pulse-=dt;
+      if(e.pulse<1.45&&!e.warning){
+        e.warning=true; snd.play('gate',0,.65);
+        combatFX.pulse(new V3(e.x,e.y+1,e.z),'boss',1.2,1.3);
+        msg('Fire ring · Dodge through it',1300);
+      }
+      if(e.pulse<=0){
+        e.pulse=e.hp<80?5:8; e.warning=false;
+        waves.fire(e.x,e.z,13,12,6.7); snd.play('fire');
+      }
+    }
+  }
+  const label=P.undertow ? (P.tideCd>0 ? 'Undertow  ·  '+Math.ceil(P.tideCd)+'s' : 'R  /  LB   Undertow ready') : '';
+  if(label!==skillTag.textContent)skillTag.textContent=label;
+}
 function bolt() { const a = anim(); if (state !== 'play' || a.cd > 0 || hands.busy() && (hands.a.S === 'L' || hands.a.n === 'pray')) return; if (P.mp < 20) { log('Not enough mana'); return; } P.mp -= 20; a.cd = .55; a.cast = .4; const d = dir(); shoot(P.x + d.x * .5 - Math.cos(P.yaw) * .28, P.y - .12, P.z + d.z * .5 + Math.sin(P.yaw) * .28, d, 17, P.bolt * (1 + .08 * (P.lvl - 1)) * (arms.L.stage ? .7 : 1), true); snd.play('fire'); shake = Math.max(shake, .1); }
 const dir = () => new V3(-Math.sin(P.yaw) * Math.cos(P.pitch), Math.sin(P.pitch), -Math.cos(P.yaw) * Math.cos(P.pitch));
 let bg; let ag; function shoot(x, y, z, d, sp, dmg, mine, arrow) { if (arrow) { ag ||= [[boxUV(new THREE.CylinderGeometry(.008, .008, .7, 6).rotateX(Math.PI / 2), 2), 'wood'], [boxUV(new THREE.ConeGeometry(.02, .08, 6).rotateX(Math.PI / 2).translate(0, 0, .38), 2), 'steel'], [boxUV(bev(.07, .004, .12, .001).translate(0, 0, -.28), 2), 'cloth'], [boxUV(bev(.004, .07, .12, .001).translate(0, 0, -.28), 2), 'cloth']]; const g = new THREE.Group(); for (const [q, m] of ag) { const o = new THREE.Mesh(q, actorMats()[m]); o.castShadow = true; g.add(o); } g.position.set(x, y, z); g.quaternion.setFromUnitVectors(new V3(0, 0, 1), d); objs.add(g); bolts.push({ m: g, v: d.clone().multiplyScalar(sp), dmg, mine: false, arrow: true, t: 0 }); return; } bg ||= new THREE.IcosahedronGeometry(.075, 2); const m = new THREE.Mesh(bg, mine ? (shoot.a ||= glow(16, 6, 1.4)) : (shoot.b ||= glow(2.5, 8, 14))); m.position.set(x, y, z); spellHalo(m, mine); objs.add(m); combatFX.pulse(m.position, mine ? 'fire' : 'frost', .27, .23); bolts.push({ m, v: d.clone().multiplyScalar(sp), dmg, mine, t: 0 }); }
@@ -147,7 +213,13 @@ function batter(b, n, dx, dz, v) { if (!b.body) { smash(b, dx, dz, v); return; }
 const rattle = { land: (b, v) => { if (Math.hypot(b.x - P.x, b.z - P.z) < 16) { const [p, g] = pan(b.x, b.z); snd.play('knock', p, g * Math.min(1, v * .22)); } if (v > 4.2 && b.k !== 'barrel' || v > 6.5) b.lost = 2; }, hit: (b, e, v, d) => { damage(e, 9 + v * 4, { x: d.x / v, z: d.z / v }, false, 1.2, 'legs'); batter(b, 1, 0, 0, .1); }, lost: b => { if (b.lost === 2) { b.lost = 0; b.alive = true; smash(b, 0, 0, 0); } else { b.alive = false; stock(W); } } };
 function smash(b, dx = 0, dz = 0, v = 1.5) { const real = !!b.body; if (real) phys.shatter(b, dx, dz, v * .6); b.alive = false; stock(W); const c = b.k === 'urn' ? [.32, .19, .12] : [.2, .12, .07]; chips.burst(b.k === 'urn' ? 'stone' : 'wood', b.x, (b.y || 0) + .45, b.z, real ? 11 : 26, 2.6, b.k === 'urn' ? .05 : .075); if (b.k === 'barrel' && !real) chips.burst('iron', b.x, .4, b.z, 3, 2, .06); decals.floor(MARK.dust, b.x, b.z, 1.5, .7); sparks.burst(new V3(b.x, .4, b.z), 7, .7, [.09, .08, .07], -.6, 1.2, -.1); snd.play('smash', ...pan(b.x, b.z)); const r = Math.random(); if (r < .42) drop('gold', b.x, b.z); else if (r < .53) drop('potion', b.x, b.z); else if (r < .62) drop('mana', b.x, b.z); }
 function damage(e, m, d, crit, push = 1, zone = 'torso', side = 0) { if (!e.alive || e.st === 'roar') return; if (e.kind === 'boss' && e.st === 'stagger') m *= 1.25; m = Math.max(1, Math.round(m)); e.hp -= m; if (e.sp) { const c = Math.cos(e.yaw), s = Math.sin(e.yaw), lx = d.x * c - d.z * s, lz = d.x * s + d.z * c; react(e, zone, lx, lz, side || (Math.random() < .5 ? -1 : 1), (.5 + m / 40) * (push > 1.2 ? 1.5 : 1)); if (zone === 'legs') e.slow = 1.6; if (e.hp > 0 && e.kind === 'spider' && (push > 1.2 || crit || Math.random() < .3)) { const l = Object.keys(e.bones).filter(n => /^a\d/.test(n) && !e.lost?.has(n)); if (l.length > 4 && sever(e, l[Math.random() * l.length | 0], d, scene, .8)) snd.play('smash', ...pan(e.x, e.z), .4); } else if (e.hp > 0 && e.K.human && !e.K.cast && zone === 'torso' && !e.K.heavy && e.kind !== 'boss' && !e.K.bow && (push > 1.2 || crit) && e.hp < e.max * .6 && Math.random() < .55 && sever(e, 'uL', d, scene)) snd.play('smash', ...pan(e.x, e.z), .5); } e.seen = true; num(e, m, crit); const [p, g] = pan(e.x, e.z), plated = e.K.vars?.[0].armor && zone !== 'head'; snd.play('hit', p, g); if (plated) snd.play('block', p, g * .5); const h = e.y + (e.K.h || (zone === 'head' ? 1.6 : zone === 'legs' ? .6 : 1.2) * e.K.scale); combatFX.impact(new V3(e.x-d.x*e.K.r*.65,h,e.z-d.z*e.K.r*.65),{x:-d.x,z:-d.z},plated?'metal':e.kind==='spider'?'shell':'bone',crit?1.5:push>1.2?1.25:.85); sparks.burst(new V3(e.x - d.x * .25, h, e.z - d.z * .25), crit ? 26 : 15, 2.6, e.kind === 'spider' ? [.16, .22, .05] : [.30, .26, .20], e.kind === 'spider' ? -.05 : -.028, .6, 9, { x: d.x * .4, z: d.z * .4 }); { const n = Math.min(22, 4 + m * .16 | 0), px = e.x - d.x * e.K.r * .5, pz = e.z - d.z * e.K.r * .5; if (e.kind === 'spider') { decals.floor(MARK.splat, e.x + d.x * (.3 + Math.random() * .6), e.z + d.z * (.3 + Math.random() * .6), .35 + m * .008); } else { chips.burst(plated ? 'iron' : 'bone', px, h, pz, plated ? n * .4 : n, 2.3, plated ? .018 : .026, { x: d.x * .35, z: d.z * .35 }); if (crit || push > 1.2) sparks.burst(new V3(px, h, pz), 4, .6, [.13, .12, .10], -.4, .8, -.1); } } sparks.burst(new V3(e.x - d.x * .3, h, e.z - d.z * .3), 7, 3, [10, 5, 1.4], .011, .25, 6); const big = e.kind === 'boss' ? .1 : e.kind === 'keeper' || e.kind === 'brute' ? .35 : 1; e.kb.x += d.x * 4.2 * push * big; e.kb.z += d.z * 4.2 * push * big; if (e.kind !== 'boss' && e.st !== 'rise' && (push > 1.2 || (e.st !== 'strike' && Math.random() < .55 * big))) { e.st = 'stagger'; e.t = 0; e.sg = push > 1.2 ? .75 : .34; } if (e.hp <= 0) kill(e, d, push); foeBar(e); }
-function kill(e, d, push) { if (!e.alive) return; e.alive = false; if (e.fell) [e.x, e.z] = e.safe; shatter(e, d, push); snd.play('die', ...pan(e.x, e.z)); sparks.burst(new V3(e.x, e.y + 1, e.z), 9, .8, [.1, .09, .08], -.8, 1.5, -.15); if (e.kind === 'spider') decals.floor(MARK.splat, e.x, e.z, 1.7); else { chips.burst('bone', e.x, e.y + e.K.scale, e.z, 24, 2.4, .035, { x: d.x * .3, z: d.z * .3 }); decals.floor(MARK.dust, e.x, e.z, 2, .6); } P.kills++; P.xp += e.K.xp * (1 + (P.depth - 1) * .15); if (e.kind === 'keeper') { drop('key', e.x, e.z); drop('weapon', e.x + .6, e.z); } else if (e.kind === 'boss') { waves.clear(); groundFX(e.x,e.z,5,'dust',1.3); combatFX.pulse(new V3(e.x,e.y+1.8,e.z),'boss',1.4,.85); foes.forEach(f => { if (f.alive && f.add) { f.alive = false; shatter(f, { x: 0, z: 0 }, .6); } }); stop = .5; msg('The Warden falls', 4000); snd.play('level'); drop('weapon', e.x + 1, e.z); setTimeout(victory, 5200); } else if (e.add) { if (Math.random() < .3) drop(Math.random() < .5 ? 'potion' : 'mana', e.x, e.z); } else { const r = Math.random(); if (r < .5) drop('gold', e.x, e.z); else if (r < .63) drop('potion', e.x, e.z); else if (r < .72) drop('mana', e.x, e.z); else if (r < .77) drop('weapon', e.x, e.z); } if (P.xp >= need(P.lvl)) { P.xp -= need(P.lvl); P.lvl++; setTimeout(perk, 550); } }
+function kill(e, d, push) { if (!e.alive) return; e.alive = false; if(e.lockkeeper){
+    waves.clear(); W.works.cleared=true; P.undertow=true; P.tideCd=0; P.gold+=35;
+    P.hp=Math.min(P.max,P.hp+35);
+    snd.play('level'); msg('Undertow acquired · R',3000);
+    log('+35 gold · +35 health · R slows nearby enemies');goal();
+  }
+  if (e.fell) [e.x, e.z] = e.safe; shatter(e, d, push); snd.play('die', ...pan(e.x, e.z)); sparks.burst(new V3(e.x, e.y + 1, e.z), 9, .8, [.1, .09, .08], -.8, 1.5, -.15); if (e.kind === 'spider') decals.floor(MARK.splat, e.x, e.z, 1.7); else { chips.burst('bone', e.x, e.y + e.K.scale, e.z, 24, 2.4, .035, { x: d.x * .3, z: d.z * .3 }); decals.floor(MARK.dust, e.x, e.z, 2, .6); } P.kills++; P.xp += e.K.xp * (1 + (P.depth - 1) * .15); if (e.kind === 'keeper') { drop('key', e.x, e.z); drop('weapon', e.x + .6, e.z); } else if (e.kind === 'boss') { waves.clear(); groundFX(e.x,e.z,5,'dust',1.3); combatFX.pulse(new V3(e.x,e.y+1.8,e.z),'boss',1.4,.85); foes.forEach(f => { if (f.alive && f.add) { f.alive = false; shatter(f, { x: 0, z: 0 }, .6); } }); stop = .5; msg('The Warden falls', 4000); snd.play('level'); drop('weapon', e.x + 1, e.z); setTimeout(victory, 5200); } else if (e.add) { if (Math.random() < .3) drop(Math.random() < .5 ? 'potion' : 'mana', e.x, e.z); } else { const r = Math.random(); if (r < .5) drop('gold', e.x, e.z); else if (r < .63) drop('potion', e.x, e.z); else if (r < .72) drop('mana', e.x, e.z); else if (r < .77) drop('weapon', e.x, e.z); } if (P.xp >= need(P.lvl)) { P.xp -= need(P.lvl); P.lvl++; setTimeout(perk, 550); } }
 function perk() { if (state !== 'play') { if (P.hp > 0) setTimeout(perk, 500); return; } state = 'perk'; if (document.pointerLockElement) document.exitPointerLock(); mouse = [0, 0]; K.clear(); snd.play('level'); show('perk'); $('cards').replaceChildren(...[...PERKS].sort(() => Math.random() - .5).slice(0, 3).map(([n, t, f]) => { const b = document.createElement('button'), s = document.createElement('strong'); s.textContent = n; const desc = document.createElement('span'); desc.textContent = t; b.dataset.school = ['Oxblood', 'Deep Lungs', 'Fleet Foot'].includes(n) ? 'vitality' : ['Kindled Veins', 'Ember Well'].includes(n) ? 'magic' : 'arms'; b.append(s, desc); b.onclick = () => { if (performance.now() < perkAt) return; pick(n, t, f, b); }; return b; })); $('sure').hidden = true; $('cards').inert = false; perkAt = performance.now() + (qs.has('test') ? 0 : 700); $('perk').focus(); }
 // it often opens mid-fight, so stray clicks are ignored for a moment and nothing is taken without a yes
 let perkAt = 0; function pick(n, t, f, card) { const no = () => { $('sure').hidden = true; $('cards').inert = false; card.focus(); }, at0 = performance.now() + (qs.has('test') ? 0 : 350); $('sn').textContent = `Take ${n}?`; $('sd').textContent = t; $('cards').inert = true; $('sure').hidden = false; $('no').onclick = no; $('sure').onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); no(); } };
@@ -195,8 +267,12 @@ function loot(dt) { hold = null; let hd = 1.9; const look = (x, z, r) => { const
         snd.tone(hz,hz*.998,seconds,gain);
       for (const e of foes) if (e.alive && Math.hypot(e.x-c.x,e.z-c.z)<11)
         e.slow = Math.max(e.slow || 0, 6);
-      msg('The bell reveals a path in gold', 3200);
+      msg(millTarget() ? 'Follow the teal trail to the Tideworks' : 'The bell reveals a path in gold', 3200);
     } snd.play('key', 0, .5); setTimeout(() => snd.play('gate', 0, .4), 230); } }; } }
+  if(W.works && !hold)for(const v of W.works.valves){
+    if(!v.closed && look(v.x,v.z,2.35)<2.35)
+      hold={t:'Close the '+(v.s<0?'west':'east')+' sluice',act:'reach',f:()=>turnSluice(v)};
+  }
   const book = W.ledger;
   if (book && !hold && look(book.x,book.z,2.35)<2.35) {
     hold = { t: 'Read the ferryman’s ledger', act: 'reach', f: () => {
@@ -211,25 +287,42 @@ function descend() { state = 'fade'; snd.play('gate'); let t = 0; const f = () =
 // ---------------------------------------------------------------- HUD
 let mt; const msg = (t, d) => { const m = $('msg'); m.textContent = t; m.style.opacity = 1; clearTimeout(mt); mt = setTimeout(() => m.style.opacity = 0, d); };
 const log = t => { const d = document.createElement('div'); d.textContent = t; $('log').append(d); setTimeout(() => d.remove(), 5000); while ($('log').children.length > 5) $('log').firstChild.remove(); };
-const goal = () => { $('goal').children[0].textContent = W.th.name; $('goal').children[1].textContent = `Floor ${P.depth}. ` + (bellPreview && W.bell && !W.tolled ? 'Open the reliquary beneath the bell.' : W.boss ? 'Defeat the Horned Warden.' : P.key ? 'Find the great door and descend.' : 'Hunt the Keybearer for the key.'); };
+const skillTag=document.createElement('div');
+skillTag.style.cssText='color:#92e1d8;font-size:15px;margin-top:4px';
+$('goal').append(skillTag);
+function millTarget(){
+  const w=W.works;
+  if(!w || w.cleared || !(w.inside || P.atMill || W.tolled))return null;
+  return w.guardian || w.valves.filter(v=>!v.closed)
+    .sort((a,b)=>Math.hypot(P.x-a.x,P.z-a.z)-Math.hypot(P.x-b.x,P.z-b.z))[0];
+}
+const goal = () => {
+  if(millTarget()){
+    const w=W.works;
+    $('goal').children[0].textContent='The Tideworks';
+    $('goal').children[1].textContent=w.guardian ? 'Defeat the Lockkeeper' :
+      'Close the sluices  ·  '+w.valves.filter(v=>v.closed).length+' / 2';
+    return;
+  }
+ $('goal').children[0].textContent = W.th.name; $('goal').children[1].textContent = `Floor ${P.depth}. ` + (bellPreview && W.bell && !W.tolled ? 'Open the reliquary beneath the bell.' : W.boss ? 'Defeat the Horned Warden.' : P.key ? 'Find the great door and descend.' : 'Hunt the Keybearer for the key.'); };
 const pv = new V3(); function num(e, m, c) { pv.set(e.x, e.y + (e.kind === 'boss' ? 3 : e.K.h ? 1 : 1.75), e.z).project(cam); if (pv.z > 1) return; const d = document.createElement('div'); d.className = 'dmg' + (c ? ' crit' : ''); d.textContent = m; d.style.left = (pv.x * .5 + .5) * innerWidth + (Math.random() - .5) * 50 + 'px'; d.style.top = (.5 - pv.y * .5) * innerHeight + 'px'; $('nums').append(d); setTimeout(() => d.remove(), 800); }
 let fe, ft = 0; function foeBar(e) { fe = e; ft = 4; }
 const bars = [...document.querySelectorAll('#bars .bar b')], hpT = document.querySelector('#bars .hp span'), foeB = document.querySelector('#foe b'), last = {}; const put = (k, v, f) => { if (last[k] !== v) { last[k] = v; f(v); } };
 function hud(dt) { [[P.hp, P.max], [P.st, P.stm], [P.mp, P.mpm]].forEach(([a, b], i) => put('b' + i, clamp(a / b, 0, 1).toFixed(3), v => bars[i].style.transform = `scaleX(${v})`)); put('hp', `${Math.ceil(P.hp)} / ${Math.round(P.max)}`, v => hpT.textContent = v); put('staminaValue', `${Math.ceil(P.st)} / ${Math.round(P.stm)}`, v => $('staminaValue').textContent = v); put('manaValue', `${Math.ceil(P.mp)} / ${Math.round(P.mpm)}`, v => $('manaValue').textContent = v);
   put('level', P.lvl, v => $('levelText').textContent = 'Level ' + v); put('gold', P.gold, v => $('goldText').textContent = v + ' gold'); put('xp', clamp(P.xp / need(P.lvl), 0, 1).toFixed(3), v => $('xpFill').style.transform = `scaleX(${v})`); put('weapon', P.wn, v => $('weaponText').textContent = v); put('damage', Math.round(P.dmg), v => $('damageText').textContent = v + ' damage'); put('ky', !!P.key, v => $('haskey').hidden = !v); put('po', P.pots, v => { $('pots').textContent = v + ' left'; $('pots').parentNode.classList.toggle('depleted', v <= 0); }); put('bo', P.mp < 20 ? 'No mana' : P.anim?.cd > 0 ? 'Cooling' : 'Ready', v => { $('bolt').textContent = v; $('bolt').parentNode.classList.toggle('depleted', v !== 'Ready'); });
-  ft -= dt; put('fo', ft > 0 && fe ? fe.K.name : '', v => { $('foe').hidden = !v; $('foe').children[0].textContent = v; }); put('boss', !!(ft > 0 && fe?.kind === 'boss'), v => $('foe').classList.toggle('boss', v)); if (fe) put('fh', clamp(fe.hp / fe.max, 0, 1).toFixed(3), v => foeB.style.transform = `scaleX(${v})`); put('ask', hold?.t || '', v => { const a = $('ask'); a.replaceChildren(); if (v) { const k = document.createElement('kbd'); k.textContent = 'E'; a.append(k, ' ' + v); } }); }
+  ft -= dt; put('fo', ft > 0 && fe ? fe.K.name : '', v => { $('foe').hidden = !v; $('foe').children[0].textContent = v; }); put('boss', !!(ft > 0 && (fe?.kind === 'boss' || fe?.lockkeeper)), v => $('foe').classList.toggle('boss', v)); if (fe) put('fh', clamp(fe.hp / fe.max, 0, 1).toFixed(3), v => foeB.style.transform = `scaleX(${v})`); put('ask', hold?.t || '', v => { const a = $('ask'); a.replaceChildren(); if (v) { const k = document.createElement('kbd'); k.textContent = 'E'; a.append(k, ' ' + v); } }); }
 const mc = document.createElement('canvas'); mc.width = mc.height = N * 8; const mx = mc.getContext('2d'), mm = $('map').getContext('2d');
 // Draw a short path along walkable cells, leaving the rest of the map hidden.
 function bellPath(dot) {
-  const target = W.tolled ? (P.key ? W.exitPos : foes.find(e => e.kind === 'keeper' && e.alive)
-    || items.find(i => i.k === 'key')) : chests.find(c => c.bell);
+  const target = millTarget() || (W.tolled ? (P.key ? W.exitPos : foes.find(e => e.kind === 'keeper' && e.alive)
+    || items.find(i => i.k === 'key')) : chests.find(c => c.bell));
   if (!target) return;
   const tx = Math.floor(target.x/C), tz = Math.floor(target.z/C);
   if (W.guide?.target !== W.id(tx,tz) || W.guide.closed !== W.shut.size)
     W.guide = { target: W.id(tx,tz), closed: W.shut.size, dist: W.flow(tx,tz) };
   const dist = W.guide.dist;
   let x = Math.floor(P.x/C), z = Math.floor(P.z/C);
-  const color = W.tolled ? '#ffcc69' : '#76d8ca';
+  const color = millTarget() ? '#52e8df' : W.tolled ? '#ffcc69' : '#76d8ca';
   for (let i=0; i<8; i++) {
     const d = dist[W.id(x,z)];
     if (d < 0) break;
@@ -376,7 +469,7 @@ function ceilingDrips() {
     q.splash=T+fall;sparks.add(q.x,q.y,q.z,0,0,0,.32,.65,.60,.0055,fall+.045,9);
   }
 }
-function sim(dt) { if (stop > 0) { stop -= dt; dt *= .06; } T += dt; U.uTime.value = T; [gx, gy] = pad(dt); if (state === 'play') { player(dt); enemies(dt); shots(dt); phys.step(dt, P, foes, rattle); if (state === 'play') { W.traps.step(dt, T, P, foes, hooks); } if (state === 'play') loot(dt); hud(dt); } else if (state === 'dead') { for (const e of foes) if (e.alive && e.seen && e.kind !== 'boss' && (e.st === 'chase' || e.st === 'alert')) { e.st = 'idle'; rest(e); } enemies(dt * .6); shots(dt); hud(dt); } ceilingDrips(); ambientFlames(); sparks.step(dt); combatFX.step(dt); chips.step(dt); trail.step(dt); foeTrail.step(dt, 5); glints.step(dt); if (state === 'play') waves.step(dt, P, null, w => { if (anim().inv > 0) { log('Dodged the fire'); return; } hitPlayer(w.dmg, w.x, w.z, null, true); }); if (P && state !== 'menu') view(dt); swayDecor(W,dt,T,cam.position,state==='play'?P:null); frameNo++; wallShadows(dt); ct -= dt; if (ct < 0) { ct = .1; cull(W, cam.position.x, cam.position.z); mpt++; if (state === 'play') map(); } }
+function sim(dt) { if (stop > 0) { stop -= dt; dt *= .06; } T += dt; U.uTime.value = T; [gx, gy] = pad(dt); if (state === 'play') { player(dt); millStep(dt); enemies(dt); shots(dt); phys.step(dt, P, foes, rattle); if (state === 'play') { W.traps.step(dt, T, P, foes, hooks); } if (state === 'play') loot(dt); hud(dt); } else if (state === 'dead') { for (const e of foes) if (e.alive && e.seen && e.kind !== 'boss' && (e.st === 'chase' || e.st === 'alert')) { e.st = 'idle'; rest(e); } enemies(dt * .6); shots(dt); hud(dt); } ceilingDrips(); ambientFlames(); sparks.step(dt); combatFX.step(dt); chips.step(dt); trail.step(dt); foeTrail.step(dt, 5); glints.step(dt); if (state === 'play') waves.step(dt, P, null, w => { if (anim().inv > 0) { log('Dodged the fire'); return; } hitPlayer(w.dmg, w.x, w.z, null, true); }); if (P && state !== 'menu') view(dt); swayDecor(W,dt,T,cam.position,state==='play'?P:null); frameNo++; wallShadows(dt); ct -= dt; if (ct < 0) { ct = .1; cull(W, cam.position.x, cam.position.z); mpt++; if (state === 'play') map(); } }
 // the title screen: the dead sit around a camp fire and get on with things
 function menuCam(dt) { flames.handWind.value.set(0,0,0); T += dt; U.uTime.value = T; const s = menuCam.s, M = menuCam.m; cam.position.set(s.x + Math.sin(T * .1) * .35, 1.22 + Math.sin(T * .17) * .07, s.z + Math.cos(T * .1) * .35); if (Math.abs(cam.fov - 56) > .1) { cam.fov = 56; cam.updateProjectionMatrix(); } cam.rotation.set(-.03, s.a + Math.sin(T * .07) * .07, 0); cam.updateMatrixWorld(true); vis(false); const f = .88 + .12 * Math.sin(T * 13.1) * Math.sin(T * 7.3) + .08 * Math.sin(T * 4.1);
   torch.position.set(M.x + Math.sin(T * 9.7) * .02, .62 + Math.sin(T * 11.3) * .03, M.z + Math.cos(T * 8.9) * .02); torch.intensity = 34 * f; post.fx.uPL.value.copy(torch.position); post.fx.uPC.value.set(1, .55, .25).multiplyScalar(1.6 * f); flames.a.setXYZW(W.flames.length, M.x, .20, M.z, .95); flames.a.needsUpdate = true; if (Math.random() < dt * 26) sparks.add(M.x + (Math.random() - .5) * .25, .35, M.z + (Math.random() - .5) * .25, (Math.random() - .5) * .35, .7 + Math.random() * .8, (Math.random() - .5) * .35, 9, 3.2, .5, .006 + Math.random() * .006, 1.2 + Math.random(), -.35);
@@ -396,13 +489,16 @@ function beams(dt) { const L = post.lights, set = (i, p, r, g, b) => { L[i].p.se
   // Thin the veil as the nave opens up. Keep the low mist over the water.
   if (W.bell) {
     const distance = Math.max(Math.abs(cam.position.x-W.bell.x),Math.abs(cam.position.z-W.bell.z));
-    post.fx.uDens.value = W.th.dens * lerp(.46,1,clamp((distance-9)/4,0,1));
+    const mill=W.works;
+    const dam=mill ? Math.max(Math.abs(cam.position.x-mill.x),Math.abs(cam.position.z-mill.z)) : Infinity;
+    post.fx.uDens.value = W.th.dens * Math.min(lerp(.46,1,clamp((distance-9)/4,0,1)),lerp(.18,1,clamp((dam-11)/6,0,1)));
   }
-  if (W.moons.length) { const c = cam.position; W.moons.sort((a, b) => Math.hypot(a[0] - c.x, a[1] - c.z) - Math.hypot(b[0] - c.x, b[1] - c.z)); } for (let i = 0; i < 2; i++) { const m = W.moons[i]; m ? post.fx.uM.value[i].set(m[0], m[1], m[2], W.bell && m[0] === W.bell.x && m[1] === W.bell.z ? .48 : 1.25) : post.fx.uM.value[i].set(0, 0, 0, 0); } post.bounce(dt); }
+  if (W.moons.length) { const c = cam.position; W.moons.sort((a, b) => Math.hypot(a[0] - c.x, a[1] - c.z) - Math.hypot(b[0] - c.x, b[1] - c.z)); } for (let i = 0; i < 2; i++) { const m = W.moons[i]; m ? post.fx.uM.value[i].set(m[0], m[1], m[2], W.bell && m[0] === W.bell.x && m[1] === W.bell.z ? .48 : W.works && m[0]===W.works.x && m[1]===W.works.z ? .38 : 1.25) : post.fx.uM.value[i].set(0, 0, 0, 0); } post.bounce(dt); }
 function draw(dt) { if (state === 'tale' && tale) { dt = Math.min(dt, .05); T += dt; U.uTime.value = T; frameNo++; tale.step(dt); vis(true); view(dt); vm.R.visible = arms.R.group.visible = !!tale.armed.on; wallShadows(dt); sparks.step(dt); if (tale.over) tale.done(); } if (state === 'menu' || (state === 'sets' && back === 'menu')) menuCam(dt); else if (['play', 'dead', 'fade'].includes(state)) { vis(state !== 'dead'); sim(dt); } const u = post.fin.uniforms; u.uHurt.value = hurt; u.uLow.value = P && state !== 'menu' ? clamp(1 - P.hp / P.max / .3, 0, 1) * (.75 + .25 * Math.sin(T * 5)) : 0; u.uExp.value = S.bri; renderer.info.reset(); if (W) beams(dt); U.uContactCount.value=actorContacts(foes,W,cam.position,U.uContacts.value,!!Q[S.q].det); post.render(scene, cam); }
 // ---------------------------------------------------------------- menus
 let back = 'menu'; const resume = () => { stale ? travel(P.depth, null, 900) : play(); }, sets = f => { back = f; state = 'sets'; show('sets'); };
-$('go').onclick = () => (bellPreview || qs.has('test') && !qs.has('tale')) ? enter(true) : newRun(); $('cont').onclick = () => enter(false); $('res').onclick = resume; $('opt').onclick = () => sets('menu'); $('opt2').onclick = () => sets('pause'); $('back').onclick = () => { state = back; show(back); }; $('quit').onclick = () => { save = null; store.set('hm.run', null); W && (W.depth = 0); menu(); }; $('again').onclick = () => enter(true); $('deeper').onclick = () => travel(P.depth + 1, () => { build(P.depth + 1); keep(); }); $('full').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {}); };
+if ($('mill')) $('mill').onclick=()=>{ millStart=true; enter(true); };
+$('go').onclick = () => { millStart=false; return (bellPreview || qs.has('test') && !qs.has('tale')) ? enter(true) : newRun(); }; $('cont').onclick = () => enter(false); $('res').onclick = resume; $('opt').onclick = () => sets('menu'); $('opt2').onclick = () => sets('pause'); $('back').onclick = () => { state = back; show(back); }; $('quit').onclick = () => { save = null; store.set('hm.run', null); W && (W.depth = 0); menu(); }; $('again').onclick = () => enter(true); $('deeper').onclick = () => travel(P.depth + 1, () => { build(P.depth + 1); keep(); }); $('full').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {}); };
 for (const k of ['q', 'gore', 'auto', 'sens', 'fov', 'bri', 'vol', 'shk']) { const e = $(k); if (e.type === 'checkbox') e.checked = S[k]; else e.value = S[k]; e.oninput = () => { S[k] = e.type === 'checkbox' ? e.checked : +e.value; store.set('hm.set', S); if (k === 'q') { quality(); stale = true; } else if (k === 'auto') { scale = 1; resize(); } else if (k === 'fov') resize(); else if (k === 'vol') snd.set(S.vol); }; }
 async function boot(h) { if (h?.save && !save) save = h.save; const names = { wall: 'Laying the walls', floor: 'Setting flagstones', cobble: 'Packing cobbles', wood: 'Splitting timber', iron: 'Rusting the iron', bone: 'Bleaching bones', carved: 'Carving pillars', cloth: 'Fraying banners', steel: 'Forging steel' }; if (qs.has('q')) S.q = +qs.get('q'); quality();
   const assets = loadAssets(aniso(), f => { if (state === 'load' && !failed) $('lt').textContent = `Hauling in the armoury, ${Math.round(f * 100)}%`; }), ph = loadPhysics(); await window.introIn; await assets; await ph;

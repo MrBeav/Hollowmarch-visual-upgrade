@@ -1,0 +1,181 @@
+import * as T from 'three';
+import { U, glow } from './materials.js';
+
+// Four basins have their own stairs. The dry rim and cross are always navigable.
+export const WORKS = {
+  name: 'The Tideworks', h: 13,
+  m: ['.........','.~^~.~^~.','.~~~.~~~.','.~~~.~~~.','.........',
+      '.~~~.~~~.','.~~~.~~~.','.~v~.~v~.','.........'],
+  o: ['T       T',...Array(7).fill('         '),'T       T']
+};
+
+function cascade() {
+  return new T.ShaderMaterial({
+    uniforms:{ time:U.uTime, flow:{value:1} },
+    transparent:true, side:T.DoubleSide, depthWrite:false, forceSinglePass:true,
+    vertexShader:`varying vec2 v; uniform float time;
+      void main(){
+        v=uv;
+        vec3 p=position;
+        p.z+=.09*sin(15.*v.x+time*2.+v.y*6.)+.035*sin(v.x*49.-time*4.);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+      }`,
+    fragmentShader:`varying vec2 v; uniform float time,flow;
+      float hash(vec2 p){return fract(sin(dot(p,vec2(71.51,91.31)))*4375.9);}
+      float noise(vec2 p){
+        vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+        return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+      }
+      void main(){
+        float u=v.x+.013*sin(time*2.+6.*v.y);
+        float t=sqrt(max(.0,1.01-v.y))-time*.57;
+        float stream=noise(vec2(u*24.,t*11.))*.65+noise(vec2(u*98.,t*29.))*.35;
+        float edge=1.-smoothstep(.27,.5,abs(u-.5)+.1*stream);
+        float foam=1.-smoothstep(.01,.16,v.y+stream*.06);
+        float drop=1.-smoothstep(flow,flow+.04,v.y);
+        vec3 c=mix(vec3(.018,.115,.15),vec3(.5,.93,1.),smoothstep(.25,.93,stream));
+        gl_FragColor=vec4(c+foam*.34,edge*drop*(.25+stream*.66)*smoothstep(.0,.07,flow));
+      }`
+  });
+}
+
+export function tideworks({add,at,bev,proto,pr,solid,mats,group,light,flames},x,z) {
+  const pi=Math.PI, valves=[], parts=[];
+  const put=(m,g,...pose)=>parts.push({m,g:at(g,...pose),s:.6});
+  const beam=(m,w,h,d,...pose)=>put(m,bev(w,h,d,Math.min(.035,w/5,h/5,d/5)),...pose);
+  const ring=(m,r,t,d)=>put(m,new T.TorusGeometry(r,t,8,80),0,0,d);
+  const drum=(m,r,h,d)=>put(m,new T.CylinderGeometry(r,r,h,48),0,0,d,pi/2);
+  const pack=()=>proto(parts.splice(0));
+  const moving=(kit,X,Y,Z)=>{
+    const obj=new T.Group();
+    for(const {m,g} of kit){
+      const mesh=new T.Mesh(g,mats[m]);
+      mesh.castShadow=mesh.receiveShadow=true;
+      obj.add(mesh);
+    }
+    obj.position.set(X,Y,Z);group.add(obj);return obj;
+  };
+  mats.amber=glow(2.6,.62,.08);
+  mats.jade=glow(.08,1.25,.95);
+  // Mortised oak paddles, paired rims, iron straps and a bronze axle boss.
+  for(const d of [-.58,.58]){
+    ring('wood',3.91,.18,d);
+    ring('bronze',3.89,.058,d*1.29);
+    ring('iron',3.38,.083,d);
+    ring('iron',1.24,.135,d);
+    for(let i=0;i<12;i++){
+      const a=i*pi/6;
+      put('wood',bev(.26,3.66,.23).translate(0,2.02,d).rotateZ(a));
+      for(const r of [1.22,3.39,3.86]){
+        put('iron',bev(.37,.23,.285).translate(0,r,d).rotateZ(a));
+        put('sigil',new T.SphereGeometry(.072,8,6).translate(0,r,d*1.25).rotateZ(a));
+      }
+    }
+  }
+  for(let i=0;i<36;i++){
+    const a=i*pi/18;
+    put('wood',bev(.14,.83,1.52).rotateZ(.22).translate(0,3.97,0).rotateZ(a));
+    put('iron',bev(.16,.105,1.58).translate(-.075,4.34,0).rotateZ(a));
+  }
+  drum('iron',.78,2.0,0);drum('bronze',.61,.25,1.05);
+  ring('sigil',.46,.042,1.19);drum('amber',.22,.09,1.2);
+  const rotor=pack();
+  ring('bronze',.56,.067,0);ring('amber',.48,.017,0);
+  drum('iron',.15,.2,0);
+  for(let i=0;i<8;i++){
+    const a=i*pi/4;
+    put('iron',bev(.055,.57,.06,.01).translate(0,.34,0).rotateZ(a));
+    put('sigil',new T.SphereGeometry(.054,10,6).translate(0,.57,.025).rotateZ(a));
+  }
+  drum('wood',.046,.23,.15);
+  const crank=pack();
+  for(const s of [-1,1]){
+    const X=x+s*6,Z=z-6;
+    const wheel=moving(rotor,X,6.75,Z);
+    // Rear bearing and stone tower, leaving the middle aisle open.
+    for(let i=0;i<12;i++)beam(i%3?'wall':'trim',i%3?1.85:2.15,.64,1.65,0,i*.66-.52,-1.95);
+    drum('iron',.43,2,- .68);
+    for(const d of [-1,1]){
+      beam('wood',.28,5.4,.32,d*1.34,4.93,-1.68,0,0,-d*.54);
+      beam('trim',.42,1.34,.57,d*.64,8.22,-1.95);
+    }
+    for(let i=0;i<6;i++)beam('wood',.15,.22,1.68,0,9.2+i*.46,-1.99);
+    // Flume from the back wall discharges over the outer paddles.
+    const edge=s*3.48;
+    beam('wood',2.35,.28,8.8,edge,10.42,-3.18);
+    for(const d of [-1,1])beam('wood',.2,.64,8.8,edge+d*1.13,10.78,-3.18);
+    for(let i=0;i<5;i++)beam('iron',2.6,.26,.32,edge,10.25,1-i*1.8);
+    add(pack(),X,0,Z);
+    for(const d of [-.64,.64])for(const b of [-.48,.48])solid(X+d,Z-1.95+b,.52,1);
+    const water=mats['fall'+s]=cascade();
+    const fall=new T.Mesh(new T.PlaneGeometry(2.85,10.9,42,14),water);
+    fall.position.set(X+edge,5.16,Z+1.25);
+    group.add(fall);
+    light(X+edge,.8,Z+1.8,1.75,[.09,.59,1],9);
+    light(X+edge,8.8,Z+2,2.6,[.16,.54,.93],10);
+    light(X,6.5,Z+2.6,3.3,[1,.39,.105],10);
+    // Handwheels sit just off the centreline of the dry crossing.
+    const vz=z-.7;
+    beam('trim',1.26,.24,1.03,0,.12,0);
+    beam('stone',.78,1.16,.66,0,.79,0);
+    beam('bronze',1.05,.13,.82,0,1.39,0);
+    beam('iron',.3,.3,.64,0,1.14,.36);
+    add(pack(),X,0,vz); solid(X,vz,.54);
+    const handle=moving(crank,X,1.14,vz+.66);
+    const lamp=handle.children.find(m=>m.material===mats.amber);
+    light(X,1.72,vz+1.16,.9,[1,.46,.12],5);
+    valves.push({x:X,z:vz+.45,s,wheel,handle,lamp,fall,closed:false,progress:0});
+    for(const d of [-1,1]){
+      const bx=x+1.98*s,bz=z+6*d;
+      add(pr('brazier'),bx,-.62,bz);
+      solid(bx,bz,.43);
+      flames.push([bx,.8,bz,1.8]);light(bx,1.16,bz, .68);
+    }
+  }
+  // Ribbed pressure mains run along both sides. Keep door openings free.
+  for(const side of [-1,1]){
+    for(const h of [4.55,5.38]){
+      const r=h>5?.27:.42;
+      put('bronze',new T.CylinderGeometry(r,r,26.9,32),side*12.88,h,0,pi/2);
+      for(let i=-4;i<=4;i++){
+        put('iron',new T.CylinderGeometry(r+.08,r+.08,.19,24),side*12.88,h,i*3,pi/2);
+        put('sigil',new T.TorusGeometry(r+.08,.021,6,32),side*12.88,h,i*3);
+      }
+    }
+    for(const dz of [-9,-3,3,9]){
+      beam('iron',1.28,.26,.32,side*12.86,3.94,dz);
+      beam('wood',.24,1.54,.29,side*12.76,3.47,dz,0,0,side*.75);
+      add(pr('banner',2.9),x+side*12.41,3.84,z+dz,-side*pi/2);
+    }
+    // A trussed frame bears each axle. Its base sits in the water.
+    for(const sign of [-1,1]){
+      const px=side*6+sign*1.95;
+      beam('wood',.39,8.1,.47,px,3.13,-7.05,0,0,sign*.42);
+      beam('iron',.45,8.14,.1,px,3.13,-6.8,0,0,sign*.42);
+      beam('trim',1.23,1.24,1.58,side*6+sign*3.42,-.22,-7.05);
+      solid(x+side*6+sign*3.42,z-7.05,.7);
+    }
+    // Riveted edging along each side of the stone causeway.
+    for(const end of [-1,1]){
+      beam('iron',.19,.095,9,side*1.39,.012,end*6);
+      for(let i=0;i<18;i++)put('bronze',new T.SphereGeometry(.044,8,6),side*1.39,.064,end*(1.72+.5*i));
+    }
+  }
+  add(pack(),x,0,z);
+  // A ribbed brass dial marks where the Lockkeeper rises.
+  for(const r of [1.86,2.04,2.11])put('seal',new T.TorusGeometry(r,.022,6,72),0,.005,0,pi/2);
+  for(let i=0;i<24;i++)put('sigil',bev(.055,.02,i%3?.1:.42,.006).translate(0,.01,1.94).rotateY(i*pi/12));
+  add(pack(),x,0,z);
+  return {x,z,valves,guardian:null,cleared:false,tick(dt,player){
+    const near=Math.hypot(player.x-x,player.z-z)<49;
+    for(const v of valves){
+      v.wheel.visible=v.handle.visible=near;
+      v.progress=Math.min(1,v.progress+(v.closed?dt*.54:0));
+      v.wheel.rotation.z-=dt*.3*v.s*(1-v.progress);
+      v.handle.rotation.z=v.s*Math.PI*2.75*v.progress;
+      v.lamp.material=v.closed?mats.jade:mats.amber;
+      v.fall.visible=near&&v.progress<1;
+      v.fall.material.uniforms.flow.value=1-v.progress;
+    }
+  }};
+}

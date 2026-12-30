@@ -89,6 +89,34 @@ function revenant(v, FOE = HIGH) {
   o.push({ b: 'hips', m: 'leather', g: FOE.belt.g.clone() }, { b: 'hips', m: 'gold', g: FOE.buckle.g.clone() });
   if (v.armor) { for (const k in FOE) if (k.startsWith('a_') && k !== 'a_head') o.push({ b: k.slice(2), m: v.plate || 'iron', g: FOE[k].g.clone() }); } else if (v.rags) o.push({ b: 'uR', m: 'iron', g: FOE.a_uR.g.clone() }, { b: 'lL', m: 'iron', g: FOE.a_lL.g.clone() });
   if (v.helm || v.horns) o.push({ b: 'head', m: v.plate || 'iron', g: FOE.a_head.g.clone() });
+  if (v.tide) {
+    // The iron wheel is strapped to the back plate. Its halo and crown remain
+    // skinned to different joints when the wearer turns his head or falls.
+    const part=(b,m,g)=>o.push({b,m,g});
+    const rim=(m,r,t)=>part('chest',m,at(new THREE.TorusGeometry(r,t,8,56),0,1.53,-.215));
+    rim('gold',.385,.026); rim('iron',.318,.028); rim('eyeCold',.346,.005);
+    for(let i=0;i<16;i++){
+      const a=i*Math.PI/8;
+      const radial=(g,y)=>g.translate(0,y,0).rotateZ(a).translate(0,1.53,-.215);
+      part('chest','gold',radial(bev(.038,.085,.074,.007),.412));
+      if(i%2===0)part('chest','iron',radial(bev(.031,.33,.036,.006),.18));
+    }
+    for(let i=0;i<9;i++){
+      const a=(i-4)*.51;
+      part('head','gold',at(new THREE.ConeGeometry(.031,.12+.075*Math.cos(2*a),6),
+        .128*Math.sin(a),1.789,.128*Math.cos(a),.22*Math.cos(a),0,-.22*Math.sin(a)));
+    }
+    part('head','gold',at(new THREE.TorusGeometry(.135,.016,7,38),0,1.726,0,Math.PI/2));
+    for(const d of [-1,1]){
+      for(let i=0;i<4;i++){
+        const y=1.494-.043*i;
+        part('chest','gold',at(bev(.02,.028,.036,.004),d*(.17-.038*i),y,.154));
+      }
+      part('head','gold',at(bev(.024,.14,.022,.005),d*.078,1.603,.108,0,0,-d*.14));
+    }
+    part('chest','gold',at(new THREE.TorusGeometry(.093,.017,8,20),0,1.31,.172));
+    part('chest','eyeCold',at(new THREE.OctahedronGeometry(.066),0,1.31,.177,0,0,0,new V3(.76,1.22,.44)));
+  }
   // straps, horns and weapons were built for the first rig: refit them to the new joints
   for (const p of humanoid({ ...v, hood: false, armor: false, helm: false, rags: v.rags && 'straps' }).parts) { if (p.m === v.eye) continue; const n = OLD[p.b], [, x, y, z] = HB[p.b], [, X, Y, Z] = RB[n]; let S = [1, 1, 1], d = [0, 0, 0];
     if (n === 'head') { if (p.m !== 'dark') continue; p.g.translate(0, -1.66, 0).scale(.92, .92, .92).translate(0, 1.625, -.006); o.push({ b: n, m: p.m, g: p.g }); continue; }
@@ -128,6 +156,9 @@ export const KINDS = {
   skeleton: { hp: 46, dmg: 13, sp: 2.5, r: .38, reach: 1.75, wind: .62, rec: .75, xp: 14, scale: 1.06, human: 1, name: 'Restless Bones', vars: [{ shield: 1, rags: 1 }, { helm: 1, rags: 1 }, { helm: 1, shield: 1 }, { weapon: 'mace', hood: 1 }, { weapon: 'warhammer', helm: 1, rags: 1 }, { hood: 1 }, { shield: 1, hood: 1 }] },
   archer: { hp: 34, dmg: 12, sp: 2.4, r: .38, reach: 14, wind: 1.05, rec: 1.3, xp: 18, scale: 1.04, human: 1, name: 'Hollow Archer', ranged: 1, bow: 1, vars: [{ weapon: 'bow', hood: 1 }] },
   spider: { hp: 28, dmg: 9, sp: 4.3, r: .5, reach: 2.1, wind: .55, rec: .65, xp: 12, scale: 1, name: 'Crypt Weaver', lunge: 1, h: .6 },
+  lockkeeper: { hp:165, dmg:22, sp:1.94, r:.58, reach:2.55, wind:1.06, rec:1.1, xp:56,
+    scale:1.48, human:1, name:'The Lockkeeper', heavy:1,
+    vars:[{armor:1,helm:1,weapon:'maul',eye:'eyeCold',plate:'black',tide:true}] },
   brute: { hp: 125, dmg: 25, sp: 1.95, r: .55, reach: 2.45, wind: 1.05, rec: 1.1, xp: 45, scale: 1.36, human: 1, name: 'Crypt Breaker', heavy: 1, vars: [{ armor: 1, helm: 1, weapon: 'maul', eye: 'eye' }] },
   cultist: { hp: 34, dmg: 15, sp: 2.0, r: .38, reach: 12, wind: .95, rec: 1.3, xp: 20, scale: 1.1, human: 1, cast: 1, name: 'Ash Cantor', ranged: 1 },
   keeper: { hp: 150, dmg: 23, sp: 2.35, r: .5, reach: 2.25, wind: .72, rec: .85, xp: 60, scale: 1.26, human: 1, name: 'The Keybearer', vars: [{ armor: 1, helm: 1, weapon: 'mace', shield: 1, plate: 'black', eye: 'eyeKey' }] },

@@ -4,7 +4,7 @@
 import {mkdir, readFile, writeFile, copyFile, readdir} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 
-const files = ['main.js','materials.js','world.js','vault.js','bell-shrine.js','chapel.js','post.js'];
+const files = ['main.js','materials.js','world.js','vault.js','bell-shrine.js','chapel.js','post.js','tideworks.js','actors.js'];
 const hash = createHash('sha256');
 await mkdir('preview',{recursive:true});
 for(const name of files) {
@@ -21,9 +21,9 @@ for(const name of (await readdir('game')).filter(n=>n.endsWith('.js')).sort()) {
   map.imports[preview] = files.includes(name) ? preview+version : local;
 }
 const page = html.replace('<html lang="en">','<html lang="en" data-bell-preview>')
-  .replace('<title>Hollowmarch','<base href="../game/"><title>The Drowned Bell | Hollowmarch')
-  .replace('Enter the dungeon','Enter the bell chamber')
-  .replace(/The dead keep the keys[^<]+/,'The Drowned Bell · Cross the water and press E at the chest beneath the bell. Follow the gold trail to the Keybearer.')
+  .replace('<title>Hollowmarch','<base href="../game/"><title>The Tideworks | Hollowmarch')
+  .replace('<button id="go">Enter the dungeon</button>', '<button id="mill">Enter the Tideworks</button><button id="go">Start at the bell</button>')
+  .replace(/The dead keep the keys[^<]+/,'The Tideworks · Turn both brass wheels with E. Dodge the Lockkeeper’s fire rings with Space and claim Undertow.')
   .replace(/<script type="importmap">.*?<\/script>/s,'<script type="importmap">'+JSON.stringify(map,null,2)+'</script>')
   .replace('src="./main.js"','src="../preview/main.js'+version+'"');
 await writeFile('preview/index.html',page);
