@@ -17,16 +17,7 @@ const VH = `varying vec2 vT; varying vec3 vWP; uniform float uTile;
  varying vec3 vEnemyRest;
 #endif
 `;
-const FH = /* glsl */`varying vec2 vT; varying vec3 vWP;
-#ifdef BANNER_MOTION
- varying vec3 vBannerRest;
-#endif
-#ifdef ENEMY_FINISH
- varying vec3 vEnemyRest; uniform float uEnemySeed; uniform vec3 uActorFire,uActorPower;
-#endif
-uniform sampler2D uA,uB,uL0,uL1,uL2,uGD; uniform float uLB,uGI,uTime,uWet,uPom,uDepth,uRust; uniform vec3 uWall, uToll;
-#ifdef WATER
- uniform vec3 uFootWaves[4];
+export const WATER_WAVES = /* glsl */ ` uniform vec3 uFootWaves[4];
  // A step emits a narrow leading crest and a weaker train of ripples.
  vec2 surfaceWaves(vec2 pos) {
    vec2 slope=vec2(0.);
@@ -41,6 +32,17 @@ uniform sampler2D uA,uB,uL0,uL1,uL2,uGD; uniform float uLB,uGI,uTime,uWet,uPom,u
    }
    return slope;
  }
+`;
+const FH = /* glsl */`varying vec2 vT; varying vec3 vWP;
+#ifdef BANNER_MOTION
+ varying vec3 vBannerRest;
+#endif
+#ifdef ENEMY_FINISH
+ varying vec3 vEnemyRest; uniform float uEnemySeed; uniform vec3 uActorFire,uActorPower;
+#endif
+uniform sampler2D uA,uB,uL0,uL1,uL2,uGD; uniform float uLB,uGI,uTime,uWet,uPom,uDepth,uRust; uniform vec3 uWall, uToll;
+#ifdef WATER
+${WATER_WAVES}
 #endif
 uniform float uDet,uPsh; uniform sampler2D uDA,uDB,uC; uniform float uFlip,uThemeLook; float gMet=0.; uniform vec4 uT1,uT2,uT3; vec2 gDx,gDy,gDet=vec2(0);
 float hs(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}

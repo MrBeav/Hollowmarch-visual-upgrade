@@ -1,6 +1,6 @@
 // Frame pipeline: HDR scene (MSAA) -> half-res lit fog + contact shadow -> bloom chain -> film composite
 import * as THREE from 'three';
-import { U } from './materials.js';
+import { U, WATER_WAVES } from './materials.js';
 import { atmosphereField } from './atmosphere.js';
 const M1 = new THREE.Matrix4(), M2 = new THREE.Matrix4(), V = `varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}`;
 const mk = (f, u, d) => new THREE.ShaderMaterial({ vertexShader: V, fragmentShader: 'varying vec2 vUv;\n' + f, uniforms: u, defines: d || {}, depthTest: false, depthWrite: false });
@@ -125,13 +125,22 @@ export class Post {
       gl_FragColor=vec4(c/W,floor(T/W*63.+.5)+clamp(A/W,0.,1.)*.98);}`, { t:u(null), tD:u(null), px:u(new THREE.Vector2()), uN:u(.05), uF:u(60) });
     this.mix = mk(/* glsl */`uniform mat4 uIP,uP,uCW;uniform vec3 uUp;uniform float uTime,uFr;uniform sampler2D t,tF,tD;uniform vec2 px;uniform float uN,uF;float ld(float z){return uN*uF/(uF-z*(uF-uN));}
       #ifdef SSR
+      uniform vec3 uToll;
+      ${WATER_WAVES}
       vec3 vp(vec2 u){vec4 p=uIP*vec4(vec3(u,textureLod(tD,u,0.).x)*2.-1.,1.);return p.xyz/p.w;}
       vec3 mirror(vec3 c,float k){
        vec3 P=vp(vUv),V=normalize(P);vec3 wp=(uCW*vec4(P,1.)).xyz;
        // The ripple is fixed to the pool in world coordinates; it no longer follows the camera.
        vec2 q=wp.xz;
        float h1=sin(dot(q,vec2(8.1,5.4))-uTime*1.8),h2=cos(dot(q,vec2(-4.2,10.1))+uTime*1.25);
-       vec3 nw=normalize(vec3(h1*.010+h2*.005,1.,h1*.006-h2*.009));
+       vec2 slope=vec2(h1*.013+h2*.007,h1*.008-h2*.011);
+       // Only the water plane responds to the player's steps and the bell.
+       if(abs(wp.y+.26)<.035 && k>.8){
+         vec2 delta=q-uToll.xy;
+         float front=length(delta)-(uTime-uToll.z)*4.5;
+         slope+=surfaceWaves(q)*.42+.06*sin(front*10.)*(1.-smoothstep(0.,2.4,abs(front)))*delta/max(.01,length(delta));
+       }
+       vec3 nw=normalize(vec3(slope.x,1.,slope.y));
        vec3 N=normalize(transpose(mat3(uCW))*nw);vec3 R=reflect(V,N);
        float fresnel=.024+.976*pow(1.-clamp(dot(-V,N),0.,1.),5.);
        float F=clamp(fresnel*1.25,0.,.92);
@@ -155,7 +164,7 @@ export class Post {
        #endif
        float d0=ld(textureLod(tD,vUv,0.).x),W=0.,T=0.,A=0.;vec3 f=vec3(0);vec2 b=floor(vUv/px-.5);vec2 fr=vUv/px-.5-b;
        for(int y=0;y<2;y++)for(int x=0;x<2;x++){vec2 o=vec2(x,y),u=(b+o+.5)*px;vec4 s=textureLod(tF,u,0.);float w=(x==0?1.-fr.x:fr.x)*(y==0?1.-fr.y:fr.y)+.001;w/=.02+abs(ld(textureLod(tD,u,0.).x)-d0)/d0;W+=w;f+=s.rgb*w;T+=floor(s.a)/63.*w;A+=fract(s.a)/.98*w;}
-       A=mix(A/W,1.,smoothstep(1.5,6.,dot(c.rgb,vec3(.33))));gl_FragColor=vec4(min(c.rgb*A*(T/W)+f/W,vec3(60.)),1.);}`, { t:u(null), tF:u(null), tD:u(null), px:u(new THREE.Vector2()), uN:u(.05), uF:u(60), uIP:this.fx.uIP, uP:this.fx.uP, uCW:this.fx.uCW, uUp:u(new THREE.Vector3()), uTime:U.uTime, uFr:this.fx.uFr });
+       A=mix(A/W,1.,smoothstep(1.5,6.,dot(c.rgb,vec3(.33))));gl_FragColor=vec4(min(c.rgb*A*(T/W)+f/W,vec3(60.)),1.);}`, { t:u(null), tF:u(null), tD:u(null), px:u(new THREE.Vector2()), uN:u(.05), uF:u(60), uIP:this.fx.uIP, uP:this.fx.uP, uCW:this.fx.uCW, uUp:u(new THREE.Vector3()), uFootWaves:U.uFootWaves, uToll:U.uToll, uTime:U.uTime, uFr:this.fx.uFr });
     // smoother edges: each frame looks from a slightly different spot, and is blended with what the last frames saw there
     this.taa = mk(/* glsl */`uniform sampler2D t,tH,tD;uniform mat4 uIP,uRe;uniform vec2 px,uJ;uniform float uN,uF,uK;
       vec3 tY(vec3 c){c=c/(1.+max(c.r,max(c.g,c.b)));return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25)));}

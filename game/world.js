@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { surf, glow, U, TILE } from './materials.js';
 export const N = 40, C = 3, CH = 5, LT = 8, G = N * LT;
 export const rng = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+import { chapel } from './chapel.js';
 import { bellShrine } from './bell-shrine.js';
 import { Vaults } from './vault.js';
 export const THEMES = [
@@ -369,6 +370,7 @@ export function generate(seed, depth, planOnly = false) {
     if (o.type === 'boss') { add(pr('ritualInlay'),X,.0,Z); for (const [a, b] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) { const bx = X + a * 2.9, bz = Z + b * 2.9; add(pr('brazier'), bx, 0, bz, 0, 1.3); flames.push([bx, 1.85, bz, 2.4]); light(bx, 2.2, bz, 3, th.torch, 18); solid(bx, bz, .55); } }
     for (const [sx, sz, qx, qz] of [[1, 1, o.x, o.z], [-1, 1, o.x + o.w, o.z], [1, -1, o.x, o.z + o.d], [-1, -1, o.x + o.w, o.z + o.d]]) if (d2() < .75) { const m = new M4().makeBasis(new V3(sx, -.12, 0), new V3(0, -.12, sz), new V3(0, 1, 0)); m.setPosition(qx * C + sx * .02, o.spring - .1 - d2() * .4, qz * C + sz * .02); const c = proto(P.web())[0]; (ck(qx * C + sx, qz * C + sz).b.web ||= { p: [], n: [], u: [], g: [] }).g.push(c.g.applyMatrix4(m)); }
     const nT = Math.max(2, Math.round((o.w + o.d) * (o.type === 'boss' ? .3 : o.type === 'set' ? .5 : .36))); const used = []; for (let i = 0; i < w.length && used.length < nT; i++) { const e = w[i]; if (used.every(u => Math.hypot(u[0] - e[0], u[1] - e[1]) > 6.5)) { used.push(e); const q = Math.max(0, fy(e[0] + e[2] * .5, e[1] + e[3] * .5)); torch(e[0], Math.min(2.05 + q, o.h - 1.0), e[1], e[2], e[3]); } } w = w.filter(e => !used.includes(e)); const lofty = w.slice(); w = w.filter(e => plain(e[0] + e[2] * 1.2, e[1] + e[3] * 1.2));
+    if (o.belfry) o.ledger = chapel({ add, at, bev, proto, pr, light, mats, solid }, X, Z);
     if (o.belfry) bellShrine({ add, at, bev, proto, light, pr, taper, random: rng(seed ^ 1931) }, X, Z);
     if (o.type === 'set' || o.shape) furnish(o); const bn = Math.min(3, w.length >> 2); for (let i = 0; i < bn && o.h > 4; i++) { const e = take(); if (e) add(pr('banner'), e[0] + e[2] * .05, Math.min(o.h - .7, 3.6), e[1] + e[3] * .05, Math.atan2(e[2], e[3])); }
     const near = (e, d, s = 0) => [e[0] + e[2] * d + e[3] * s, e[1] + e[3] * d + e[2] * s];
@@ -437,7 +439,7 @@ export function generate(seed, depth, planOnly = false) {
   // drawn first, depth only, so the expensive stone shader never runs on a wall that another wall hides
   for (const c of chunks.values()) { c.g = new THREE.Group(); group.add(c.g); const cp = new V3((c.cx + .5) * CH * C, 0, (c.cz + .5) * CH * C); c.pos = cp;
     const cast = [[], []]; for (const k in c.b) { const q = c.b[k], l = q.g; if (q.p.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(q.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(q.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(q.u, 2)); l.push(g); }
-      const g = l.length > 1 ? mergeGeometries(l) : l[0]; g.computeBoundingSphere(); if (!['floor', 'cobble', 'ceil', 'rib', 'banner', 'cflame', 'sigil', 'seal', 'sealDark', 'web', 'fungus', 'water', 'sky', 'beam', 'hole'].includes(k)) cast[mats[k].side === THREE.DoubleSide ? 1 : 0].push(g); const m = new THREE.Mesh(g, mats[k]); m.receiveShadow = !['cflame', 'sky', 'beam', 'hole'].includes(k); m.matrixAutoUpdate = false; c.g.add(m); l.forEach(x => x !== g && x.dispose()); }
+      const g = l.length > 1 ? mergeGeometries(l) : l[0]; g.computeBoundingSphere(); if (!['floor', 'cobble', 'ceil', 'rib', 'banner', 'cflame', 'pane', 'sigil', 'seal', 'sealDark', 'web', 'fungus', 'water', 'sky', 'beam', 'hole'].includes(k)) cast[mats[k].side === THREE.DoubleSide ? 1 : 0].push(g); const m = new THREE.Mesh(g, mats[k]); m.receiveShadow = !['cflame', 'sky', 'beam', 'hole'].includes(k); m.matrixAutoUpdate = false; c.g.add(m); l.forEach(x => x !== g && x.dispose()); }
     cast.forEach((l, i) => { if (!l.length) return; const m = new THREE.Mesh(solid3(l), SHELL[i]); m.castShadow = true; m.matrixAutoUpdate = false; m.renderOrder = -10; c.g.add(m); });
     for (const m of c.g.children) for (const n in m.geometry.attributes) m.geometry.attributes[n].onUpload(freed); for(const o of c.objs)c.g.add(o); }
   const bmesh = {}; for (const b of breakables) { (bmesh[b.k] ||= []).push(b); } const insts = [];
