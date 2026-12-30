@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-bell-preview><head><meta charset="utf-8"><base href="../game/"><title>The Drowned Bell | Hollowmarch</title>
+<html lang="en" data-bell-preview><head><meta charset="utf-8"><base href="../game/"><title>The Tideworks | Hollowmarch</title>
 <meta name="claude:search" content="Hollowmarch, a first-person 3D dungeon crawler for PC with keyboard, mouse or gamepad. Explore generated crypts by torchlight, fight skeletons with sword, block and firebolt, find the key, choose boons, gather loot and face a horned boss. Dark realistic look with detailed stone, volumetric fog and shadows. Action RPG, roguelike, similar to classic dungeon crawlers.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grenze+Gotisch:wght@400;600&family=Alegreya+Sans:wght@400;500;700&display=swap">
@@ -63,8 +63,8 @@ dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 20px;margin:6px 0;
 <div id="tale" role="status"></div><div id="skip" hidden>Space or click to skip</div>
 <section class="scr" id="load"><h1>Hollowmarch</h1><p id="lt">Quarrying stone…</p><i><b></b></i><div id="studio"><img src="./studio-logo.png" alt="" width="84" height="84"><span>Created by<strong>Bucktooth Beaver Games</strong></span></div></section>
 <section id="trip" hidden><img id="tp" alt=""><div role="status"><span id="tf"></span><strong id="th"></strong><p id="tt"></p><i id="tripProgress" role="progressbar" aria-label="Dungeon loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><b id="tb"></b></i><small><span id="ts"></span><span id="tn2"></span></small></div></section>
-<section class="scr" id="menu" hidden><div class="menu-shell"><h1>Hollowmarch</h1><p>The Drowned Bell · Cross the water and press E at the chest beneath the bell. Follow the gold trail to the Keybearer.</p>
-<div class="menu-actions"><button id="go">Enter the bell chamber</button><button id="cont" hidden>Continue</button><button id="opt">Settings</button></div>
+<section class="scr" id="menu" hidden><div class="menu-shell"><h1>Hollowmarch</h1><p>The Tideworks · Turn both brass wheels with E. Dodge the Lockkeeper’s fire rings with Space and claim Undertow.</p>
+<div class="menu-actions"><button id="mill">Enter the Tideworks</button><button id="go">Start at the bell</button><button id="cont" hidden>Continue</button><button id="opt">Settings</button></div>
 <dl><dt>W A S D</dt><dd>Move, with Shift to run and Space to dodge</dd><dt>Left mouse</dt><dd>Swing. Hold for a heavy blow</dd><dt>Right mouse</dt><dd>Block. Time it late to parry</dd><dt>F, Q, E</dt><dd>Firebolt, drink potion, interact</dd><dt>V</dt><dd>Look over your sword</dd><dt>Esc / P</dt><dd>Pause and view equipment</dd></dl></div></section>
 <section class="scr" id="pause" hidden><div class="pause-shell surface"><div class="pause-actions"><h2>Paused</h2><button id="res">Resume</button><button id="opt2">Settings</button><button id="quit">Abandon run</button></div><section class="equipment-panel" aria-labelledby="equipHeading"><h3 id="equipHeading">Equipment</h3><div class="equipped"><span>Equipped weapon</span><strong id="pauseWeapon"></strong><span id="pauseDamage"></span></div><dl><dt>Level</dt><dd id="pauseLevel"></dd><dt>Gold</dt><dd id="pauseGold"></dd><dt>Potions</dt><dd id="pausePots"></dd><dt>Floor key</dt><dd id="pauseKey"></dd><dt>Health</dt><dd id="pauseHealth"></dd><dt>Stamina</dt><dd id="pauseStamina"></dd><dt>Mana</dt><dd id="pauseMana"></dd><dt>Damage reduction</dt><dd id="pauseArmour"></dd><dt>Critical chance</dt><dd id="pauseCrit"></dd></dl></section></div></section>
 <section class="scr" id="sets" hidden><div class="settings-shell surface"><h2>Settings</h2><div class="set"><label for="q">Quality</label><select id="q"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option><option value="3">Ultra</option></select><label for="auto">Hold 60 fps</label><span><input type="checkbox" id="auto"> <label for="auto">lower resolution when needed</label></span><label for="gore">Wounds</label><select id="gore"><option value="0">None</option><option value="1">Cuts</option><option value="2">Cuts and lost limbs</option></select><label for="sens">Mouse speed</label><input type="range" id="sens" min=".2" max="3" step=".05"><label for="fov">Field of view</label><input type="range" id="fov" min="60" max="100" step="1"><label for="bri">Brightness</label><input type="range" id="bri" min=".6" max="2" step=".05"><label for="vol">Volume</label><input type="range" id="vol" min="0" max="1" step=".05"><label for="shk">Camera motion</label><input type="range" id="shk" min="0" max="1" step=".1"></div><p id="tn">All settings apply straight away.</p><div class="settings-actions"><button id="full">Toggle full screen</button><button id="back">Back</button></div></div></section>
@@ -76,40 +76,43 @@ dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 20px;margin:6px 0;
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
     "rapier": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs",
     "../preview/actor-light.js": "./actor-light.js",
-    "../preview/actors.js": "./actors.js",
+    "./actors.js": "../preview/actors.js?v=3e95c1beb0",
+    "../preview/actors.js": "../preview/actors.js?v=3e95c1beb0",
     "../preview/arms.js": "./arms.js",
     "../preview/assets.js": "./assets.js",
     "../preview/atmosphere.js": "./atmosphere.js",
-    "./bell-shrine.js": "../preview/bell-shrine.js?v=95b2a75211",
-    "../preview/bell-shrine.js": "../preview/bell-shrine.js?v=95b2a75211",
+    "./bell-shrine.js": "../preview/bell-shrine.js?v=3e95c1beb0",
+    "../preview/bell-shrine.js": "../preview/bell-shrine.js?v=3e95c1beb0",
     "../preview/body.js": "./body.js",
     "../preview/camp.js": "./camp.js",
-    "./chapel.js": "../preview/chapel.js?v=95b2a75211",
-    "../preview/chapel.js": "../preview/chapel.js?v=95b2a75211",
+    "./chapel.js": "../preview/chapel.js?v=3e95c1beb0",
+    "../preview/chapel.js": "../preview/chapel.js?v=3e95c1beb0",
     "../preview/chest.js": "./chest.js",
     "../preview/combat.js": "./combat.js",
     "../preview/fx.js": "./fx.js",
     "../preview/hands.js": "./hands.js",
     "../preview/idle.js": "./idle.js",
     "../preview/loading.js": "./loading.js",
-    "./main.js": "../preview/main.js?v=95b2a75211",
-    "../preview/main.js": "../preview/main.js?v=95b2a75211",
-    "./materials.js": "../preview/materials.js?v=95b2a75211",
-    "../preview/materials.js": "../preview/materials.js?v=95b2a75211",
+    "./main.js": "../preview/main.js?v=3e95c1beb0",
+    "../preview/main.js": "../preview/main.js?v=3e95c1beb0",
+    "./materials.js": "../preview/materials.js?v=3e95c1beb0",
+    "../preview/materials.js": "../preview/materials.js?v=3e95c1beb0",
     "../preview/physics.js": "./physics.js",
-    "./post.js": "../preview/post.js?v=95b2a75211",
-    "../preview/post.js": "../preview/post.js?v=95b2a75211",
+    "./post.js": "../preview/post.js?v=3e95c1beb0",
+    "../preview/post.js": "../preview/post.js?v=3e95c1beb0",
     "../preview/props.js": "./props.js",
     "../preview/spaces.js": "./spaces.js",
     "../preview/tale.js": "./tale.js",
     "../preview/textures.js": "./textures.js",
+    "./tideworks.js": "../preview/tideworks.js?v=3e95c1beb0",
+    "../preview/tideworks.js": "../preview/tideworks.js?v=3e95c1beb0",
     "../preview/town.js": "./town.js",
-    "./vault.js": "../preview/vault.js?v=95b2a75211",
-    "../preview/vault.js": "../preview/vault.js?v=95b2a75211",
+    "./vault.js": "../preview/vault.js?v=3e95c1beb0",
+    "../preview/vault.js": "../preview/vault.js?v=3e95c1beb0",
     "../preview/viewfeel.js": "./viewfeel.js",
     "../preview/weapons.js": "./weapons.js",
-    "./world.js": "../preview/world.js?v=95b2a75211",
-    "../preview/world.js": "../preview/world.js?v=95b2a75211"
+    "./world.js": "../preview/world.js?v=3e95c1beb0",
+    "../preview/world.js": "../preview/world.js?v=3e95c1beb0"
   }
 }</script>
-<script type="module" src="../preview/main.js?v=95b2a75211"></script></body></html>
+<script type="module" src="../preview/main.js?v=3e95c1beb0"></script></body></html>
