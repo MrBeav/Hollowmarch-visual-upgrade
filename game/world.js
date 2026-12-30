@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { surf, glow, U, TILE } from './materials.js';
 export const N = 40, C = 3, CH = 5, LT = 8, G = N * LT;
 export const rng = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+import { bellShrine } from './bell-shrine.js';
 import { Vaults } from './vault.js';
 export const THEMES = [
   { name: 'The Drowned Crypts', look: 1, wall: [.90, 1.03, .96], torch: [1, .66, .37], amb: [.061, .102, .092], wet: 1.08, fungus: 0x278e73, dens: .020 },
@@ -293,7 +294,10 @@ export function generate(seed, depth, planOnly = false) {
   const r = rng(seed * 7919 + depth * 104729), d2 = rng(seed * 31 + depth * 977), ri = (a, b) => a + (r() * (b - a + 1) | 0), th = THEMES[(depth - 1) % 3], boss = depth % 3 === 0;
   const H = new Float32Array(N * N), room = new Int8Array(N * N).fill(-1), rooms = [], id = (x, z) => z * N + x;
   const put = (w, d) => { for (let t = 0; t < 60; t++) { const x = ri(2, N - w - 3), z = ri(2, N - d - 3); if (rooms.every(o => x > o.x + o.w + 1 || o.x > x + w + 1 || z > o.z + o.d + 1 || o.z > z + d + 1)) { rooms.push({ x, z, w, d, cx: x + (w >> 1), cz: z + (d >> 1), h: w * d > 28 ? 6.4 : w * d > 18 ? 5.7 : 4.9, i: rooms.length }); return; } } };
-  if (boss) { put(9, 9); rooms[0].h = 8.2; } { const bag = shuffle([...PIECES], r); for (let i = 0; i < (boss ? 2 : 3); i++) { const q = pieceGrid(bag[i], r), n = rooms.length; put(q.m[0].length, q.m.length); if (rooms.length > n) Object.assign(rooms[n], { piece: bag[i], grid: q, h: bag[i].h || 6.6 }); } } for (let i = 0; i < 40 && rooms.length < 12; i++) put(ri(3, 7), ri(3, 7));
+  if (boss) { put(9, 9); rooms[0].h = 8.2; } { const bag = shuffle([...PIECES], r);
+    // Keep the other two draws unique and their relative order stable.
+    if (depth === 1) bag.unshift(...bag.splice(bag.findIndex(p => p.name === 'The Cistern'), 1));
+    for (let i = 0; i < (boss ? 2 : 3); i++) { const q = pieceGrid(bag[i], r), n = rooms.length; put(q.m[0].length, q.m.length); if (rooms.length > n) Object.assign(rooms[n], { piece: bag[i], grid: q, h: depth === 1 && i === 0 ? 10.8 : bag[i].h || 6.6, belfry: depth === 1 && i === 0 }); } } for (let i = 0; i < 40 && rooms.length < 12; i++) put(ri(3, 7), ri(3, 7));
   for (const o of rooms) for (let z = o.z; z < o.z + o.d; z++) for (let x = o.x; x < o.x + o.w; x++) { H[id(x, z)] = o.h; room[id(x, z)] = o.i; }
   const link = (a, b) => { let x = a.cx, z = a.cz; const f = r() < .5, dig = () => { if (!H[id(x, z)]) H[id(x, z)] = 3.4; }; const gx = () => { while (x !== b.cx) { x += Math.sign(b.cx - x); dig(); } }, gz = () => { while (z !== b.cz) { z += Math.sign(b.cz - z); dig(); } }; f ? (gx(), gz()) : (gz(), gx()); };
   const D = (a, b) => Math.abs(a.cx - b.cx) + Math.abs(a.cz - b.cz), inn = [rooms[0]], rest = rooms.slice(1);
@@ -303,7 +307,9 @@ export function generate(seed, depth, planOnly = false) {
   const flow = (sx, sz) => { const d = new Int16Array(N * N).fill(-1), q = [id(sx, sz)]; d[q[0]] = 0; for (let k = 0; k < q.length; k++) { const c = q[k], x = c % N, z = c / N | 0; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (open(x + a, z + b) && d[id(x + a, z + b)] < 0 && F.pass(x + a, z + b, x, z, true)) { d[id(x + a, z + b)] = d[c] + 1; q.push(id(x + a, z + b)); } } return d; };
   let start, exit; if (boss) { exit = rooms[0]; const f = flow(exit.cx, exit.cz); start = rooms.slice(1).filter(o => !o.piece).sort((a, b) => f[id(b.cx, b.cz)] - f[id(a.cx, a.cz)])[0]; } else { let f = flow(rooms[0].cx, rooms[0].cz); start = rooms.filter(o => !o.piece).sort((a, b) => f[id(b.cx, b.cz)] - f[id(a.cx, a.cz)])[0]; f = flow(start.cx, start.cz); exit = rooms.filter(o => !o.piece && o !== start).sort((a, b) => f[id(b.cx, b.cz)] - f[id(a.cx, a.cz)])[0]; }
   start.type = 'start'; exit.type = boss ? 'boss' : 'exit'; const free = shuffle(rooms.filter(o => !o.type && !o.piece), r), kinds = ['shrine', 'treasure', 'crypt', 'store', 'library', 'hall', 'crypt', 'store', 'hall', 'treasure']; free.forEach((o, i) => o.type = kinds[i % kinds.length]);
-  const plan = { N, H, room, rooms, isOpen, id, r, depth }; shape(plan, F); const hid = secrets({ N, H, room, rooms, id, r, F }); for (const q of hid) shut.add(q.c);
+  const plan = { N, H, room, rooms, isOpen, id, r, depth }; shape(plan, F);
+  for (const o of rooms) o.belfry = !!(o.belfry && o.type === 'set' && o.piece);
+  const hid = secrets({ N, H, room, rooms, id, r, F }); for (const q of hid) shut.add(q.c);
   if (planOnly) return { H, room, rooms, start, exit, open, isOpen, id, F, shut, secrets: hid, boss, fixed: plan.fixed };
   // level ground with nothing special on it, checked a little way round the point
   const plain = (x, z, m = .7) => { for (const [a, b] of [[0, 0], [m, 0], [-m, 0], [0, m], [0, -m]]) { const X = (x + a) / C | 0, Z = (z + b) / C | 0; if (isOpen(X, Z) && (F.k[id(X, Z)] !== '.' || F.o[id(X, Z)] !== ' ')) return false; } return true; }, fy = (x, z) => F.at(x, z);
@@ -346,7 +352,7 @@ export function generate(seed, depth, planOnly = false) {
       if (k === 'o') { const hh = o.vy(X, Z) + .05 - y, g = pr('pillar', +hh.toFixed(2)); add(g, X, y, Z); solid(X, Z, .52, 1); }
       if (k === 'T') { add(pr('brazier'), X, y, Z); flames.push([X, y + 1.42, Z, 1.6]); light(X, y + 1.75, Z, 1.15); solid(X, Z, .42); }
       if (k === 'A') { add(pr('altar'), X, y, Z); for (const q of [-.8, 0, .8]) solid(X + q, Z, .6); light(X, y + 1.7, Z, .65, [.45, .7, 1], 10); o.altar = { x: X, z: Z }; }
-      if (k === 'C') { chests.push({ x: X, z: Z, y, ry: r() * 6 }); solid(X, Z, .45); add(pr('candles'), X + .95, y, Z + .5); light(X + .9, y + .5, Z + .5, .2, [1, .55, .22], 5); }
+      if (k === 'C') { chests.push({ x: X, z: Z, y, bell: o.belfry, ry: r() * 6 }); solid(X, Z, .45); add(pr('candles'), X + .95, y, Z + .5); light(X + .9, y + .5, Z + .5, .2, [1, .55, .22], 5); }
       if (k === 'S') { add(pr('tomb'), X, y, Z); for (const q of [-.8, 0, .8]) solid(X, Z + q, .52); }
       if (k === 'r') { add(proto(P.blocks(d2)), X, y, Z, d2() * 6, 1.1); solid(X, Z, .8); }
       if (k === 'i') { add(pr('candles'), X, y, Z); light(X, y + .5, Z, .22, [1, .55, .22], 5); }
@@ -363,6 +369,7 @@ export function generate(seed, depth, planOnly = false) {
     if (o.type === 'boss') { add(pr('ritualInlay'),X,.0,Z); for (const [a, b] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) { const bx = X + a * 2.9, bz = Z + b * 2.9; add(pr('brazier'), bx, 0, bz, 0, 1.3); flames.push([bx, 1.85, bz, 2.4]); light(bx, 2.2, bz, 3, th.torch, 18); solid(bx, bz, .55); } }
     for (const [sx, sz, qx, qz] of [[1, 1, o.x, o.z], [-1, 1, o.x + o.w, o.z], [1, -1, o.x, o.z + o.d], [-1, -1, o.x + o.w, o.z + o.d]]) if (d2() < .75) { const m = new M4().makeBasis(new V3(sx, -.12, 0), new V3(0, -.12, sz), new V3(0, 1, 0)); m.setPosition(qx * C + sx * .02, o.spring - .1 - d2() * .4, qz * C + sz * .02); const c = proto(P.web())[0]; (ck(qx * C + sx, qz * C + sz).b.web ||= { p: [], n: [], u: [], g: [] }).g.push(c.g.applyMatrix4(m)); }
     const nT = Math.max(2, Math.round((o.w + o.d) * (o.type === 'boss' ? .3 : o.type === 'set' ? .5 : .36))); const used = []; for (let i = 0; i < w.length && used.length < nT; i++) { const e = w[i]; if (used.every(u => Math.hypot(u[0] - e[0], u[1] - e[1]) > 6.5)) { used.push(e); const q = Math.max(0, fy(e[0] + e[2] * .5, e[1] + e[3] * .5)); torch(e[0], Math.min(2.05 + q, o.h - 1.0), e[1], e[2], e[3]); } } w = w.filter(e => !used.includes(e)); const lofty = w.slice(); w = w.filter(e => plain(e[0] + e[2] * 1.2, e[1] + e[3] * 1.2));
+    if (o.belfry) bellShrine({ add, at, bev, proto, light, pr }, X, Z);
     if (o.type === 'set' || o.shape) furnish(o); const bn = Math.min(3, w.length >> 2); for (let i = 0; i < bn && o.h > 4; i++) { const e = take(); if (e) add(pr('banner'), e[0] + e[2] * .05, Math.min(o.h - .7, 3.6), e[1] + e[3] * .05, Math.atan2(e[2], e[3])); }
     const near = (e, d, s = 0) => [e[0] + e[2] * d + e[3] * s, e[1] + e[3] * d + e[2] * s];
     if (o.type === 'crypt') for (let x = o.x + 1; x < o.x + o.w - 1; x += 2) for (let z = o.z + 1; z < o.z + o.d - 1; z += 2) { const px = x * C + 1.5, pz = z * C + 1.5; add(pr('tomb'), px, 0, pz, r() < .5 ? 0 : Math.PI); if ((x+z)%4===0) light(px,1.3,pz,.18,[1,.53,.23],4.5); for (const q of [-.8, 0, .8]) solid(px, pz + q, .52); if (r() < .6) { if (d2() < .5) { add(pr('candles'), px + .9, 0, pz - 1.1); light(px + .9, .5, pz - 1.1, .16, [1, .55, .22], 5); } else { add(pr('stand'), px + .95, 0, pz - 1.15, d2() * 6); light(px + .95, 1.6, pz - 1.15, .34, [1, .60, .28], 7); solid(px + .95, pz - 1.15, .16); } } }
