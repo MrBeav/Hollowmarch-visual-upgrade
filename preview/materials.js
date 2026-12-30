@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { CONTACT_LIMIT } from './actor-light.js';
 const speck = () => { const d = new Uint8Array(65536); let s = 77; for (let i = 0; i < d.length; i++) { s = Math.imul(s ^ s >>> 15, s | 1); s ^= s + Math.imul(s ^ s >>> 7, s | 61); d[i] = Math.imul(s ^ i * 2654435761, 1597334677) >>> 24; } const t = new THREE.DataTexture(d, 256, 256, THREE.RedFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; return t; };
-export const U = { uToll:{value:new THREE.Vector3(0,0,-100)}, uDraft:{value:new THREE.Vector4(0,0,0,-100)}, uNz:{value:speck()}, uL0:{value:null}, uL1:{value:null}, uL2:{value:null}, uGD:{value:null}, uLB:{value:1}, uGI:{value:1}, uTime:{value:0}, uWall:{value:new THREE.Color(1,1,1)}, uWet:{value:.5}, uGround:{value:null}, uGroundOn:{value:0}, uPom:{value:1}, uDet:{value:0}, uPsh:{value:0}, uActorFire:{value:new THREE.Vector3(1,.65,.36)}, uActorPower:{value:new THREE.Vector3()}, uContactCount:{value:0}, uContacts:{value:Array.from({length:CONTACT_LIMIT},()=>new THREE.Vector4())}, uT1:{value:new THREE.Vector4()}, uT2:{value:new THREE.Vector4()}, uT3:{value:new THREE.Vector4()} };
+export const U = { uFootWaves:{value:Array.from({length:4},()=>new THREE.Vector3(0,0,-100))}, uToll:{value:new THREE.Vector3(0,0,-100)}, uDraft:{value:new THREE.Vector4(0,0,0,-100)}, uNz:{value:speck()}, uL0:{value:null}, uL1:{value:null}, uL2:{value:null}, uGD:{value:null}, uLB:{value:1}, uGI:{value:1}, uTime:{value:0}, uWall:{value:new THREE.Color(1,1,1)}, uWet:{value:.5}, uGround:{value:null}, uGroundOn:{value:0}, uPom:{value:1}, uDet:{value:0}, uPsh:{value:0}, uActorFire:{value:new THREE.Vector3(1,.65,.36)}, uActorPower:{value:new THREE.Vector3()}, uContactCount:{value:0}, uContacts:{value:Array.from({length:CONTACT_LIMIT},()=>new THREE.Vector4())}, uT1:{value:new THREE.Vector4()}, uT2:{value:new THREE.Vector4()}, uT3:{value:new THREE.Vector4()} };
 export const EXT = {}; // scanned materials and gear, filled in by assets.js
 export let TEX = null; const live = new Set(); // swap textures under every material without rebuilding them
 export const setTex = t => { const old = TEX; TEX = t; for (const m of live) { m.own.uA.value = t[m.tex].a; m.own.uB.value = t[m.tex].b; if (m.own.uDA) { m.own.uDA.value = t.carved.a; m.own.uDB.value = t.carved.b; } } if (old) for (const k in old) old[k].rt.dispose(); };
@@ -24,7 +24,25 @@ const FH = /* glsl */`varying vec2 vT; varying vec3 vWP;
 #ifdef ENEMY_FINISH
  varying vec3 vEnemyRest; uniform float uEnemySeed; uniform vec3 uActorFire,uActorPower;
 #endif
-uniform sampler2D uA,uB,uL0,uL1,uL2,uGD; uniform float uLB,uGI,uTime,uWet,uPom,uDepth,uRust; uniform vec3 uWall, uToll; uniform float uDet,uPsh; uniform sampler2D uDA,uDB,uC; uniform float uFlip,uThemeLook; float gMet=0.; uniform vec4 uT1,uT2,uT3; vec2 gDx,gDy,gDet=vec2(0);
+uniform sampler2D uA,uB,uL0,uL1,uL2,uGD; uniform float uLB,uGI,uTime,uWet,uPom,uDepth,uRust; uniform vec3 uWall, uToll;
+#ifdef WATER
+ uniform vec3 uFootWaves[4];
+ // A step emits a narrow leading crest and a weaker train of ripples.
+ vec2 surfaceWaves(vec2 pos) {
+   vec2 slope=vec2(0.);
+   for(int i=0;i<4;i++){
+     float age=uTime-uFootWaves[i].z;
+     if(age>=0. && age<1.65){
+       vec2 v=pos-uFootWaves[i].xy;
+       float r=max(length(v),.015), d=r-age*1.48;
+       float falloff=(1.-smoothstep(.0,1.65,age))*(1.-smoothstep(.0,.42,abs(d)));
+       slope+=v/r*cos(26.*d)*falloff*.23;
+     }
+   }
+   return slope;
+ }
+#endif
+uniform float uDet,uPsh; uniform sampler2D uDA,uDB,uC; uniform float uFlip,uThemeLook; float gMet=0.; uniform vec4 uT1,uT2,uT3; vec2 gDx,gDy,gDet=vec2(0);
 float hs(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float ns(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+1.),f.x),f.y);}
 uniform sampler2D uNz; float nt(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return textureLod(uNz,(i+f+.5)/256.,0.).r;} // the same blotches as ns, from a small texture
@@ -126,6 +144,11 @@ const SURF = /* glsl */`
   alb*=1.-.57*dr; gB.b=mix(gB.b,.31,dr*.82);
   // Distinct floor identities: wet algae and old flood tide lines, soot-blackened prison stone, ash at the throne.
   if(uThemeLook>.5 && uThemeLook<1.5){
+   // Old lime wash exposed beneath mineral runs, broken up along mortar joints.
+   float seam = smoothstep(.43,.80,nt(vec2(al*.45,weatherY*.81)+3.1)+.17*jo);
+   float chalk = seam*wl*smoothstep(.7,2.1,weatherY)*(1.-smoothstep(3.8,5.6,weatherY));
+   alb=mix(alb,alb*vec3(1.25,1.18,1.03)+vec3(.021,.019,.014),chalk*.82);
+   gB.b=mix(gB.b,.87,chalk*.63);
    float tide=1.-smoothstep(.035,.18,abs(weatherY-.63-nt(vWP.xz*.38)*.21));
    float algae=smoothstep(.36,.72,nt(vWP.xz*2.1+vWP.y*.3))*wl*(1.-smoothstep(.12,1.52,weatherY));
    alb=mix(alb,alb*vec3(.58,.84,.59),algae*.66); alb=mix(alb,alb*vec3(1.27,1.30,1.08),tide*wl*.38);
@@ -184,9 +207,10 @@ const SURF = /* glsl */`
   // Preserve stone texture beneath the water film; exposed wet stone has softer reflections.
   alb*=mix(1.,.49,max(gWater,pw*.72)); gB.b=mix(gB.b,.26,max(pw*.95,uWet*.25)*(1.-gWater));
   #ifdef WATER
+   vec2 wakeSlope = surfaceWaves(vWP.xz);
    float front = distance(vWP.xz,uToll.xy) - (uTime-uToll.z)*4.5;
    float wake = (1.-smoothstep(.0,2.4,abs(front)))*sin(front*10.);
-   gWater=.94; vec3 waterColor=mix(vec3(.020,.026,.018),vec3(.012,.038,.031),flooded); alb=waterColor+vec3(.03,.19,.17)*max(0.,wake)+.02*smoothstep(.55,.8,ns(vWP.xz*1.3+uTime*.05));
+   gWater=.94; vec3 waterColor=mix(vec3(.020,.026,.018),vec3(.012,.038,.031),flooded); alb=vec3(.13,.23,.20)*length(wakeSlope)+waterColor+vec3(.03,.19,.17)*max(0.,wake)+.02*smoothstep(.55,.8,ns(vWP.xz*1.3+uTime*.05));
   #endif
  #endif
  #ifdef ARCH_FINISH
@@ -394,7 +418,7 @@ export function surf(tex, o = {}) {
         #endif`)
       .replace('#include <normal_fragment_maps>', `vec3 tn=vec3((gB.xy*2.-1.),0.); tn.xy+=gDet; tn.xy*=1.-gWater;
         #ifdef WATER
-         { vec2 q=vWP.xz*3.1; float t=uTime*.8; tn.xy=.055*vec2(ns(q+vec2(t,0.))-ns(q.yx*1.3-vec2(0.,t)),ns(q*1.2+vec2(3.,-t))-ns(q.yx+vec2(t*.7,9.))); float river=step(.5,uThemeLook)*(1.-step(1.5,uThemeLook)); tn.xy+=.11*wake*(vWP.xz-uToll.xy)/max(.01,distance(vWP.xz,uToll.xy)); tn.xy+=river*.009*vec2(sin(q.x*2.1+q.y*.9-t*2.),sin(q.y*2.3-q.x*.7+t*1.7)); }
+         { vec2 q=vWP.xz*3.1; float t=uTime*.8; tn.xy=.055*vec2(ns(q+vec2(t,0.))-ns(q.yx*1.3-vec2(0.,t)),ns(q*1.2+vec2(3.,-t))-ns(q.yx+vec2(t*.7,9.))); float river=step(.5,uThemeLook)*(1.-step(1.5,uThemeLook)); tn.xy+=wakeSlope; tn.xy+=.11*wake*(vWP.xz-uToll.xy)/max(.01,distance(vWP.xz,uToll.xy)); tn.xy+=river*.009*vec2(sin(q.x*2.1+q.y*.9-t*2.),sin(q.y*2.3-q.x*.7+t*1.7)); }
         #endif
         // Clamp extreme micro-normal slopes before reconstructing the hemisphere.
         float tl=length(tn.xy);tn.xy*=min(1.,.985/max(tl,.0001));

@@ -1,7 +1,7 @@
 // The drowned bell. All surfaces join the existing chunk, shadow and light bake.
 import * as T from 'three';
 
-export function bellShrine({ add, at, bev, proto, light, pr }, X, Z) {
+export function bellShrine({ add, at, bev, proto, light, pr, taper, random }, X, Z) {
   const pi = Math.PI, parts = [];
   const put = (m, g, ...pose) => parts.push({ m, g: at(g, ...pose), s: .48 });
   const ring = (m, r, tube, y) => put(m, new T.TorusGeometry(r, tube, 8, 72), 0, y, 0, pi / 2);
@@ -69,5 +69,47 @@ export function bellShrine({ add, at, bev, proto, light, pr }, X, Z) {
       add(pr('candles'),X+s*1.09,0,Z+d*1.09,pi*d/3,.72);
       light(x-s*.62,.35,z-d*.62,1.05,[.11,.77,.72],6);
     }
+  }
+
+  // Bands of quarried stone around the existing piers, with bronze tie rods.
+  // Use a private random stream to leave enemy placements and loot unchanged.
+  for(const sx of [-1,1]) for(const sz of [-1,1]) {
+    const x=X+6*sx, z=Z+6*sz, yaw=Math.atan2(-sx,-sz);
+    parts.length=0;
+    for(let row=0;row<3;row++) {
+      const r=.69-row*.068;
+      for(let i=0;i<10;i++) {
+        const a=(i+row*.5)*pi/5;
+        put(random()<.3?'trim':'wall',bev(.63*r,.305,.23,.019)
+          .translate(0,row*.32-.21+random()*.012,r).rotateY(a));
+      }
+    }
+    ring('bronze',.65,.034,.58);
+    ring('bronze',.57,.048,3.92);
+    ring('trim',.57,.11,4.12);
+    put('iron',bev(1.65,.09,.1),0,4.04,.6);
+    for (const s of [-1,1]) put('iron',bev(.085,.09,.76),s*.36,4.04,.3);
+    // Roots descend from the arch spring and divide into fine hanging fibres.
+    for(let i=0;i<6;i++) {
+      const a=i*pi/3+random()*.32, length=1.8+random()*3.5;
+      const point=t=>{
+        const r=.51+.05*Math.sin(t*8+i)+.19*t;
+        return [r*Math.sin(a+.34*t),4.13-length*t,r*Math.cos(a+.34*t)];
+      };
+      put('root',taper([0,.22,.47,.65,.81,1].map(point),.04+random()*.042,.05,22,7));
+      for(const t of [.35,.68]) {
+        const [u,y,v]=point(t);
+        put('root',taper([[u,y,v],[u+.16,y-.18,v+.04],[u+.13,y-.46,v+.07],
+          [u+.24,y-.78-random()*.45,v+.1]],.023,.05,12,5));
+      }
+    }
+    // Loose chips gathering at the base, below ankle height.
+    for(let i=0;i<16;i++){
+      const a=random()*pi*2, r=.73+random()*.29;
+      put('cobble',new T.DodecahedronGeometry(.055+random()*.14)
+        .scale(1,.76,.91),r*Math.sin(a),-.26-random()*.08,r*Math.cos(a),random(),a,random());
+    }
+    add(proto(parts),x,0,z,yaw);
+    add(pr('banner',2.85),x-sx*.45,4.04,z-sz*.45,yaw);
   }
 }
