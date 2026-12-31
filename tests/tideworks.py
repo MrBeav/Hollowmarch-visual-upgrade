@@ -23,14 +23,33 @@ def verify(pg):
       e.pulse=.01;
       step(1);
       const fired=G.waves.l.some(o=>o.on);
+      e.hp=75;
+      step(1);
+      e.pulse=1.64;
+      step(1);
+      const vent=w.pressure,q=vent.root.position;
+      const primed=document.getElementById("foe").textContent.includes("Dash out")&&vent.active&&e.breach&&e.nextFire;
+      Object.assign(p,{z:q.z+3});
+      Object.assign(e,{x:q.x,z:q.z});
+      vent.time=.01;
+      const hp=p.hp;
+      step(1);
+      const stagger=e.hp===51&&e.st==='stagger'&&vent.jet.visible&&p.hp===hp;
+      step(4);
+      const single=e.hp===51;
+      vent.prime(p.x,p.gy,p.z);
+      vent.time=.001;
+      G.anim().inv=0;
+      step(1);
+      const hurt=p.hp<hp;
       G.damage(e,999,{x:1,z:0},false);
       G.act('KeyR');
       step(1);
       return [prompts.every(t=>t.includes('sluice')),
         w.valves.every(v=>v.closed && v.progress===1 && !v.fall.visible),
-        fired,w.cleared,p.undertow,p.tideCd>13,p.gold>=35];
+        fired,primed,stagger,single,hurt,!vent.active,w.cleared,p.undertow,p.tideCd>13,p.gold>=35];
     }""")
     assert all(result), result
-    print("Sluices, guardian attack, reward and cooldown passed")
+    print("Sluices, guardian attacks and eruption stagger, reward and cooldown passed")
 
 run(verify, 480, 270, 0, 256)

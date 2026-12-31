@@ -114,6 +114,23 @@ function revenant(v, FOE = HIGH) {
       }
       part('head','gold',at(bev(.024,.14,.022,.005),d*.078,1.603,.108,0,0,-d*.14));
     }
+    // Layered shoulder shells with copper seams and a pressure hose on each side.
+    for(const d of [-1,1]){
+      for(let i=0;i<3;i++){
+        const x=d*(.208+i*.026),y=1.516-i*.047;
+        const shell=new THREE.SphereGeometry(.145-i*.009,22,8,0,Math.PI*2,0,1.28);
+        part('chest','black',at(shell,x,y,0,0,0,-d*.35,new V3(1,.74,1)));
+        part('chest','gold',at(new THREE.TorusGeometry((.145-i*.009)*.96,.007,6,28),x+d*.01,y+.029,0,Math.PI/2,0,-d*.35));
+      }
+      const hose=new THREE.CatmullRomCurve3([[.078,1.30,.18],[.17,1.34,.174],[.22,1.5,.15],[.21,1.64,.01],[.23,1.59,-.22]].map(([x,y,z])=>new V3(x*d,y,z)));
+      part('chest','iron',new THREE.TubeGeometry(hose,32,.022,10));
+      for(let i=0;i<15;i++){
+        const t=i/15;
+        const g=new THREE.TorusGeometry(.023,.004,6,12);
+        g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new V3(0,0,1),hose.getTangent(t)));
+        part('chest',i%4?'gold':'eyeCold',g.translate(...hose.getPoint(t).toArray()));
+      }
+    }
     part('chest','gold',at(new THREE.TorusGeometry(.093,.017,8,20),0,1.31,.172));
     part('chest','eyeCold',at(new THREE.OctahedronGeometry(.066),0,1.31,.177,0,0,0,new V3(.76,1.22,.44)));
   }

@@ -110,7 +110,9 @@ export function tideworks({add,at,bev,proto,pr,solid,mats,group,light,flames},x,
     const water=mats['fall'+s]=cascade();
     const fall=new T.Mesh(new T.PlaneGeometry(2.85,10.9,42,14),water);
     fall.position.set(X+edge,5.16,Z+1.25);
-    group.add(fall);
+    const spray=plume(720);
+    spray.position.set(X+edge,-.21,Z+1.25);
+    group.add(fall,spray);
     light(X+edge,.8,Z+1.8,1.75,[.09,.59,1],9);
     light(X+edge,8.8,Z+2,2.6,[.16,.54,.93],10);
     light(X,6.5,Z+2.6,3.3,[1,.39,.105],10);
@@ -124,13 +126,31 @@ export function tideworks({add,at,bev,proto,pr,solid,mats,group,light,flames},x,
     const handle=moving(crank,X,1.14,vz+.66);
     const lamp=handle.children.find(m=>m.material===mats.amber);
     light(X,1.72,vz+1.16,.9,[1,.46,.12],5);
-    valves.push({x:X,z:vz+.45,s,wheel,handle,lamp,fall,closed:false,progress:0});
+    valves.push({x:X,z:vz+.45,s,wheel,handle,lamp,fall,spray,closed:false,progress:0});
     for(const d of [-1,1]){
       const bx=x+1.98*s,bz=z+6*d;
       add(pr('brazier'),bx,-.62,bz);
       solid(bx,bz,.43);
       flames.push([bx,.8,bz,1.8]);light(bx,1.16,bz, .68);
     }
+  }
+  // Buttressed discharge arches with a keystone and an iron outlet grille.
+  for(const side of [-1,1]){
+    const dx=side*6.55;
+    for(let i=0;i<17;i++){
+      const a=(i-8)*pi/17;
+      put(i===8?'bronze':'trim',bev(.80,i===8?1.17:.76,.85,.045)
+        .translate(0,4.55,0).rotateZ(a).translate(dx,6.55,-8.95));
+    }
+    for(const d of [-1,1]){
+      for(let i=0;i<9;i++)beam(i%3?'wall':'trim',.86,.76,1.1,dx+d*4.55,.38+i*.77,-8.95);
+      solid(x+dx+d*4.55,z-8.95,.55);
+    }
+    for(let i=-5;i<=5;i++){
+      const h=3.55+Math.sqrt(19-i*i*.65);
+      beam('iron',.078,h,.11,dx+i*.8,3+h/2,-9.03);
+    }
+    for(const h of [3,5.9])beam('bronze',9.1,.16,.14,dx,h,-8.94);
   }
   // Ribbed pressure mains run along both sides. Keep door openings free.
   for(const side of [-1,1]){
@@ -166,7 +186,7 @@ export function tideworks({add,at,bev,proto,pr,solid,mats,group,light,flames},x,
   for(const r of [1.86,2.04,2.11])put('seal',new T.TorusGeometry(r,.022,6,72),0,.005,0,pi/2);
   for(let i=0;i<24;i++)put('sigil',bev(.055,.02,i%3?.1:.42,.006).translate(0,.01,1.94).rotateY(i*pi/12));
   add(pack(),x,0,z);
-  return {x,z,valves,guardian:null,cleared:false,tick(dt,player){
+  return {x,z,valves,pressure:pressureDial(group),guardian:null,cleared:false,tick(dt,player){
     const near=Math.hypot(player.x-x,player.z-z)<49;
     for(const v of valves){
       v.wheel.visible=v.handle.visible=near;
@@ -175,7 +195,84 @@ export function tideworks({add,at,bev,proto,pr,solid,mats,group,light,flames},x,
       v.handle.rotation.z=v.s*Math.PI*2.75*v.progress;
       v.lamp.material=v.closed?mats.jade:mats.amber;
       v.fall.visible=near&&v.progress<1;
+      v.spray.visible=v.fall.visible;
+      v.spray.material.uniforms.flow.value=1-v.progress;
       v.fall.material.uniforms.flow.value=1-v.progress;
     }
   }};
+}
+
+// Water sheets shed droplets at their foot. A single draw per plume, with
+// ballistic flight in the vertex shader and no per-drop simulation on the CPU.
+function plume(count,jet=false){
+  const geo=new T.BufferGeometry(), seeds=new Float32Array(count*3);
+  for(let i=0;i<seeds.length;i++)seeds[i]=(i*.61803398875+Math.sin(i*83.13)*.17+1)%1;
+  geo.setAttribute('position',new T.BufferAttribute(seeds,3));
+  const mat=new T.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+    uniforms:{clock:U.uTime,flow:{value:1},jet:{value:jet?1:0}},
+    vertexShader:`
+      uniform float clock,flow,jet;
+      varying float alpha;
+      void main(){
+        float t=fract(position.x+clock*(.72+position.z*.58));
+        float a=position.y*6.283185, r=sqrt(position.z);
+        vec3 p=vec3(cos(a),0.,sin(a))*r*(.25+1.45*t);
+        p.x+=(position.x-.5)*2.3*(1.-jet);
+        p.y=4.*t*(1.-t)*(.42+1.3*position.z)*(1.+jet*1.55);
+        p.y*=flow;
+        vec4 v=modelViewMatrix*vec4(p,1.);
+        gl_Position=projectionMatrix*v;
+        gl_PointSize=clamp((position.z>.72?35.:155.)/max(.2,-v.z),1.,58.);
+        alpha=flow*(1.-t)*(position.z>.72?.82:.115);
+      }`,
+    fragmentShader:`
+      varying float alpha;
+      void main(){
+        vec2 uv=gl_PointCoord*2.-1.;
+        float f=max(0.,1.-dot(uv,uv));
+        gl_FragColor=vec4(.38,.78,1.,f*f*alpha);
+      }`
+  });
+  const spray=new T.Points(geo,mat);
+  spray.frustumCulled=false;
+  return spray;
+}
+
+function pressureDial(group){
+  const root=new T.Group(), dial=new T.Group(), jet=plume(1200,true);
+  root.add(dial,jet);group.add(root);root.visible=false;
+  const ink=new T.MeshBasicMaterial({color:0x63eeff,transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending});
+  const ring=(r,w,n=1)=>{
+    const g=new T.RingGeometry(r-w,r,96,1,0,Math.PI*2*(n===1?1:.75/n)).rotateX(-Math.PI/2);
+    const mesh=new T.InstancedMesh(g,ink,n);
+    for(let i=0;i<n;i++)mesh.setMatrixAt(i,new T.Matrix4().makeRotationY(i*2*Math.PI/n));
+    dial.add(mesh);return mesh;
+  };
+  ring(1.9,.052);ring(1.79,.13,24);
+  const inner=ring(1.59,.055);
+  const wall=new T.Mesh(new T.CylinderGeometry(1.9,1.9,.19,64,1,true),ink);
+  wall.position.y=.09;dial.add(wall);
+  return {root,jet,active:false,
+    prime(x,y,z){
+      root.position.set(x,y+.055,z);
+      this.active=root.visible=dial.visible=true;
+      jet.visible=false;this.time=1.65;this.spent=false;
+    },
+    cancel(){this.active=root.visible=false;},
+    step(dt){
+      if(!this.active)return false;
+      this.time-=dt;
+      const k=Math.max(0,this.time/1.65);
+      inner.scale.setScalar(k);dial.rotation.y+=dt*(1+4*(1-k));
+      ink.opacity=.35+.45*(1-k);
+      if(this.time<=0&&!this.spent){
+        this.spent=jet.visible=true;dial.visible=false;
+        jet.material.uniforms.flow.value=1;return true;
+      }
+      if(this.spent)jet.material.uniforms.flow.value=Math.max(0,1+this.time/.85);
+      if(this.time<-.85)this.cancel();
+      return false;
+    }
+  };
 }
