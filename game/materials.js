@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { CONTACT_LIMIT } from './actor-light.js';
 const speck = () => { const d = new Uint8Array(65536); let s = 77; for (let i = 0; i < d.length; i++) { s = Math.imul(s ^ s >>> 15, s | 1); s ^= s + Math.imul(s ^ s >>> 7, s | 61); d[i] = Math.imul(s ^ i * 2654435761, 1597334677) >>> 24; } const t = new THREE.DataTexture(d, 256, 256, THREE.RedFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; return t; };
-export const U = { uFootWaves:{value:Array.from({length:4},()=>new THREE.Vector3(0,0,-100))}, uToll:{value:new THREE.Vector3(0,0,-100)}, uDraft:{value:new THREE.Vector4(0,0,0,-100)}, uNz:{value:speck()}, uL0:{value:null}, uL1:{value:null}, uL2:{value:null}, uGD:{value:null}, uLB:{value:1}, uGI:{value:1}, uTime:{value:0}, uWall:{value:new THREE.Color(1,1,1)}, uWet:{value:.5}, uGround:{value:null}, uGroundOn:{value:0}, uPom:{value:1}, uDet:{value:0}, uPsh:{value:0}, uActorFire:{value:new THREE.Vector3(1,.65,.36)}, uActorPower:{value:new THREE.Vector3()}, uContactCount:{value:0}, uContacts:{value:Array.from({length:CONTACT_LIMIT},()=>new THREE.Vector4())}, uT1:{value:new THREE.Vector4()}, uT2:{value:new THREE.Vector4()}, uT3:{value:new THREE.Vector4()} };
+export const U = { uMill:{value:new THREE.Vector4(-100,-100,0,0)}, uFootWaves:{value:Array.from({length:4},()=>new THREE.Vector3(0,0,-100))}, uToll:{value:new THREE.Vector3(0,0,-100)}, uDraft:{value:new THREE.Vector4(0,0,0,-100)}, uNz:{value:speck()}, uL0:{value:null}, uL1:{value:null}, uL2:{value:null}, uGD:{value:null}, uLB:{value:1}, uGI:{value:1}, uTime:{value:0}, uWall:{value:new THREE.Color(1,1,1)}, uWet:{value:.5}, uGround:{value:null}, uGroundOn:{value:0}, uPom:{value:1}, uDet:{value:0}, uPsh:{value:0}, uActorFire:{value:new THREE.Vector3(1,.65,.36)}, uActorPower:{value:new THREE.Vector3()}, uContactCount:{value:0}, uContacts:{value:Array.from({length:CONTACT_LIMIT},()=>new THREE.Vector4())}, uT1:{value:new THREE.Vector4()}, uT2:{value:new THREE.Vector4()}, uT3:{value:new THREE.Vector4()} };
 export const EXT = {}; // scanned materials and gear, filled in by assets.js
 export let TEX = null; const live = new Set(); // swap textures under every material without rebuilding them
 export const setTex = t => { const old = TEX; TEX = t; for (const m of live) { m.own.uA.value = t[m.tex].a; m.own.uB.value = t[m.tex].b; if (m.own.uDA) { m.own.uDA.value = t.carved.a; m.own.uDB.value = t.carved.b; } } if (old) for (const k in old) old[k].rt.dispose(); };
@@ -40,7 +40,7 @@ const FH = /* glsl */`varying vec2 vT; varying vec3 vWP;
 #ifdef ENEMY_FINISH
  varying vec3 vEnemyRest; uniform float uEnemySeed; uniform vec3 uActorFire,uActorPower;
 #endif
-uniform sampler2D uA,uB,uL0,uL1,uL2,uGD; uniform float uLB,uGI,uTime,uWet,uPom,uDepth,uRust; uniform vec3 uWall, uToll;
+uniform sampler2D uA,uB,uL0,uL1,uL2,uGD; uniform float uLB,uGI,uTime,uWet,uPom,uDepth,uRust; uniform vec3 uWall, uToll; uniform vec4 uMill;
 #ifdef WATER
 ${WATER_WAVES}
 #endif
@@ -60,15 +60,22 @@ vec2 gUv; vec4 gA,gB; float gWater=0.,gOxide=0.,gContact=1.; mat3 gTB; vec4 gAmb
  uniform int uContactCount;uniform vec4 uContacts[${CONTACT_LIMIT}];
  float footOcclusion(vec3 p){
   float shade=0.;
+  vec2 delta=p.xz-cameraPosition.xz;
+  vec2 away=delta*inversesqrt(dot(delta,delta)+.1);
+  float strength=1.-smoothstep(3.,8.,length(delta));
   for(int i=0;i<${CONTACT_LIMIT};i++){
    if(i>=uContactCount)break;
    vec4 f=uContacts[i];vec2 d=p.xz-f.xz;float h=abs(p.y-f.y);
    float radius=f.w*(1.+min(h,1.)*.65);
    float fall=1.-smoothstep(.025,.43,h);
    float q=dot(d,d)/max(radius*radius,.001);
-   shade=max(shade,exp(-q*2.9)*fall);
+   // Penumbra stretches away from the carried flame, softly detaching at toe-off.
+   float along=dot(d,away)/radius;
+   float across=max(0.,q-along*along);
+   float pen=exp(-across*1.9-pow(abs(along-.83-h),2.)*.68)*strength;
+   shade=max(shade,(exp(-q*3.3)+.42*pen)*fall);
   }
-  return 1.-shade*.52;
+  return 1.-min(.66,shade*.52);
  }
 #endif
 #if defined(WORLD) || defined(ARCH_FINISH)
@@ -161,6 +168,21 @@ const SURF = /* glsl */`
   }else if(uThemeLook>2.5){
    float ash=smoothstep(.35,.77,nt(vWP.xz*.69+vWP.y*.27))*mix(.70,1.,wl);
    alb*=mix(vec3(1.),vec3(.57,.47,.40),ash*.55);gB.b=mix(gB.b,.85,ash*.4);
+  }
+  // Old cart tracks polish the high faces of the causeway. Silt remains in the joints.
+  vec2 millXZ=abs(vWP.xz-uMill.xy);
+  if(max(millXZ.x,millXZ.y)<13.5){
+   float bank=min(millXZ.x,millXZ.y);
+   float stone=up_*(1.-smoothstep(.08,.21,abs(vWP.y)));
+   float track=(1.-smoothstep(.045,.19,abs(bank-.64+.043*(mac-.5))))*stone;
+   float grit=smoothstep(.31,.76,nt(vWP.xz*11.3)+.26*jo);
+   float silt=stone*smoothstep(.86,1.42,bank)*grit;
+   alb=mix(alb,alb*vec3(.62,.59,.45)+vec3(.024,.016,.007),silt);
+   alb*=1.+track*(.18-.32*jo);
+   gB.b=mix(gB.b,.24,track*(1.-jo)*.84);
+   gDet*=1.-track*.42;
+   float scale=wl*(1.-smoothstep(.03,.36,abs(vWP.y-1.63-.14*mac)))*grit;
+   alb+=scale*vec3(.080,.069,.048);
   }
   // Pale mineral residue appears where a damp streak meets dry stone, not across its wet core.
   float salt=smoothstep(.45,.58,runoff)*(1.-smoothstep(.60,.72,runoff))*wl*min(1.,uWet*1.4)*mix(.35,1.,jo);
@@ -371,6 +393,24 @@ const LIGHT = /* glsl */`
   #endif
   float up=.88+.10*gN.y; float cor=mix(.35,1.,smoothstep(.1,.75,gAmb.a));
   vec2 gb=vWP.xz*uGI; vec3 dyn=textureLod(uGD,gb+gN.xz*1.1*uGI,0.).rgb*.62+textureLod(uGD,gb+gN.xz*2.6*uGI,0.).rgb*.38; // light your torch and spells have thrown off the walls
+  #if defined(WORLD) || defined(ARCH_FINISH) || defined(ENEMY_FINISH)
+   // Reflected skylight from each mill basin. Two differently moving wave fields
+   // break up the highlights. The near-still water retains a faint blue bounce.
+   vec2 basin=vWP.xz-uMill.xy;
+   if(max(abs(basin.x),abs(basin.y))<13.5 && vWP.y<6.5){
+    float flow=basin.x<0.?uMill.z:uMill.w;
+    float lightMask=(1.-smoothstep(1.,6.5,vWP.y))*smoothstep(.4,3.,abs(basin.x));
+    lightMask*=1.-smoothstep(8.,13.5,max(abs(basin.x),abs(basin.y)));
+    vec2 st=vec2(basin.x+vWP.y*.64,basin.y-vWP.y*.87);
+    float t=uTime*.32;
+    float a=nt(st*2.5+vec2(t,-t*.54));
+    float b=nt(st.yx*3.7+vec2(-t*.72,t*.25)+a*.66);
+    float lace=1.-smoothstep(.012,.115,abs(a*.54+b*.46-.5));
+    float facing=clamp(.54-.44*gN.y-.28*gN.x*sign(basin.x),.05,1.);
+    vec3 bounce=vec3(.09,.39,.51)*facing*lightMask*(.21+flow*(.19+lace*.83));
+    gAmb.rgb+=bounce;
+   }
+  #endif
   gAmb.rgb+=dyn*.9; irradiance+=(gAmb.rgb+col*(1.-w)*.45)*cor*up; }`;
 // three.js works out every lamp for every pixel, even lamps that are off. Skip those
 const BEGIN = THREE.ShaderChunk.lights_fragment_begin.replace(/(getPointLightInfo[\s\S]*?)(RE_Direct\( directLight)/, '$1if ( directLight.visible ) $2') + '\n';

@@ -186,8 +186,57 @@ export function tideworks({add,at,bev,proto,pr,solid,mats,group,light,flames},x,
   for(const r of [1.86,2.04,2.11])put('seal',new T.TorusGeometry(r,.022,6,72),0,.005,0,pi/2);
   for(let i=0;i<24;i++)put('sigil',bev(.055,.02,i%3?.1:.42,.006).translate(0,.01,1.94).rotateY(i*pi/12));
   add(pack(),x,0,z);
-  return {x,z,valves,pressure:pressureDial(group),guardian:null,cleared:false,tick(dt,player){
+  // The ferryman's sixth passenger left a tally rack on the western railing.
+  // Its seventh hook is empty. The water drop stops when the keeper falls.
+  const rack={x:x-1.32,z:z+8.28,read:false};
+  for(const side of [-1,1]){
+    beam('wood',.12,1.76,.13,side*.67,.88,0);
+    for(const h of [.16,1.45,1.68])beam('iron',.15,.075,.16,side*.67,h,0);
+  }
+  for(let i=0;i<4;i++)beam('wood',1.35,.17,.09,0,.94+i*.18,0);
+  for(const h of [.85,1.58])beam('bronze',1.54,.065,.16,0,h,0);
+  for(let i=0;i<7;i++){
+    const u=(i-3)*.18;
+    put('iron',new T.CylinderGeometry(.017,.017,.17,12),u,1.35,.10,pi/2);
+    put('sigil',new T.SphereGeometry(.027,12,8),u,1.35,.19);
+    if(i===6)continue;
+    put('bronze',new T.TorusGeometry(.051,.009,6,18),u,1.305,.114);
+    beam('seal',.131,.219,.031,u,1.157,.114);
+    for(let n=0;n<=i;n++){
+      beam('sigil',.018,.034,.009,u+(n%3-1)*.035,1.205-.074*Math.floor(n/3),.134);
+    }
+  }
+  beam('wood',1.48,.076,.37,0,.82,.12);
+  add(pack(),rack.x,0,rack.z,pi/2);
+  solid(rack.x,rack.z,.32);
+  add(pr('candles',3,0,.12,.046),rack.x+.17,.86,rack.z+.36);
+  light(rack.x+.4,1.2,rack.z+.36,.46,[1,.44,.12],4);
+  const drop=new T.Mesh(new T.SphereGeometry(.016,8,6),mats.jade);
+  drop.scale.y=1.65;group.add(drop);
+  // Short, broken chains and stone mooring blocks mark the flooded crossing.
+  for(const side of [-1,1]){
+    for(const end of [-1,1]){
+      const px=side*1.75,pz=end*3.14;
+      beam('trim',.46,1.91,.46,px,-.16,pz);
+      beam('stone',.58,.19,.58,px,.8,pz);
+      beam('bronze',.48,.075,.48,px,.56,pz);
+      put('iron',new T.TorusGeometry(.139,.036,8,22),px,.993,pz,0,pi/2);
+      for(let i=0;i<11;i++){
+        const t=i/10;
+        put('iron',new T.TorusGeometry(.069,.018,7,18).scale(1,1.55,1),
+          px+side*(.13+.47*Math.sin(t*pi/2)),1.07-1.49*t*t,pz,0,i%2?pi/2:0,side*1.36*(1-t)**3);
+      }
+      solid(x+px,z+pz,.29);
+    }
+  }
+  add(pack(),x,0,z);
+  return {x,z,rack,valves,pressure:pressureDial(group),guardian:null,cleared:false,tick(dt,player){
     const near=Math.hypot(player.x-x,player.z-z)<49;
+    drop.visible=near&&!this.cleared;
+    const drip=U.uTime.value*1.23%1;
+    drop.position.set(rack.x+.19,1.34-.47*drip*drip,rack.z-.54);
+    U.uMill.value.z=1-valves[0].progress;
+    U.uMill.value.w=1-valves[1].progress;
     for(const v of valves){
       v.wheel.visible=v.handle.visible=near;
       v.progress=Math.min(1,v.progress+(v.closed?dt*.54:0));
