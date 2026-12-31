@@ -285,6 +285,14 @@ const SURF = /* glsl */`
      gDet+=vec2(grain*.045,-grain*.026);
      if(uDet>.5){gB.b=clamp(gB.b-worn*.12+oxide*.065,.09,1.);gOxide=oxide*.29;}
     #elif defined(ENEMY_BONE)
+     // Skull recesses are in rest space so the stain follows the moving face.
+     vec3 face=vec3(abs(vEnemyRest.x),vEnemyRest.y,vEnemyRest.z);
+     vec2 socket=(face.xy-vec2(.031,1.606))/vec2(.027,.024);
+     float hollow=(1.-smoothstep(.52,1.61,length(socket)))*smoothstep(.01,.049,face.z);
+     vec2 cheek=(face.xy-vec2(.046,1.572))/vec2(.026,.012);
+     float ridge=(1.-smoothstep(.24,1.28,length(cheek)))*smoothstep(.035,.069,face.z);
+     alb*=1.-hollow*.59+ridge*.18;
+     gB.a*=1.-hollow*.38;
      float age=smoothstep(.36,.80,ePatch+cavity*.16);
      alb*=mix(vec3(1.),vec3(.80,.72,.59),age*.42)*(1.+grain*.07);
      gB.b=clamp(gB.b+age*.07-worn*.035,.2,1.);

@@ -98,6 +98,19 @@ const P = {
     for(const x of [-.30,.30])for(const z of [-.27,.27])o.push({m:'iron',s:3,g:at(new THREE.SphereGeometry(.011,8,6),x,.78,z)});
     return o;
   },
+  frostUrn(){
+    const parts=P.urn();
+    for(const [h,r] of [[.21,.24],[.44,.26],[.68,.16]]){
+      parts.push({m:'bronze',g:at(new THREE.TorusGeometry(r,.018,8,36),0,h,0,Math.PI/2)});
+      parts.push({m:'jade',g:at(new THREE.TorusGeometry(r+.005,.007,6,36),0,h+.021,0,Math.PI/2)});
+    }
+    parts.push({m:'jade',g:at(new THREE.CylinderGeometry(.119,.119,.014,28),0,.69,0)});
+    for(let i=0;i<8;i++){
+      const a=i*Math.PI/4;
+      parts.push({m:'jade',g:new THREE.OctahedronGeometry(.04).scale(.66,1.84,.36).translate(0,.343,.267).rotateY(a)});
+    }
+    return parts;
+  },
   urn() {
     // Turned clay profile with a hollow mouth, pronounced foot and carved bands.
     const o=[{m:'clay',s:1.3,g:lathe([[0,0],[.132,0],[.157,.025],[.15,.055],[.173,.105],[.232,.20],[.267,.34],[.269,.38],[.248,.46],[.215,.52],[.136,.59],[.115,.63],[.12,.655],[.155,.681],[.162,.715],[.146,.731],[.112,.726],[.102,.702],[.092,.64],[.075,.52],[.03,.13],[0,.12]],36)}];
@@ -375,7 +388,9 @@ export function generate(seed, depth, planOnly = false) {
     const nT = Math.max(2, Math.round((o.w + o.d) * (o.type === 'boss' ? .3 : o.type === 'set' ? .5 : .36))); const used = []; for (let i = 0; i < w.length && used.length < nT; i++) { const e = w[i]; if (used.every(u => Math.hypot(u[0] - e[0], u[1] - e[1]) > 6.5)) { used.push(e); const q = Math.max(0, fy(e[0] + e[2] * .5, e[1] + e[3] * .5)); torch(e[0], Math.min(2.05 + q, o.h - 1.0), e[1], e[2], e[3]); } } w = w.filter(e => !used.includes(e)); const lofty = w.slice(); w = w.filter(e => plain(e[0] + e[2] * 1.2, e[1] + e[3] * 1.2));
     if (o.mill) {
       furnish(o);
+      for(const side of [-1,1])breakables.push({x:X+side*3.86,z:Z+.76,k:'urn',frost:true,r:.34,ry:side*.24,s:1.15,alive:true});
       o.works=tideworks({add,at,bev,proto,pr,solid,mats,group,light,flames},X,Z);
+      o.works.urns=breakables.filter(b=>b.frost);
       continue;
     }
     if (o.belfry) o.ledger = chapel({ add, at, bev, proto, pr, light, mats, solid }, X, Z);
@@ -450,7 +465,7 @@ export function generate(seed, depth, planOnly = false) {
       const g = l.length > 1 ? mergeGeometries(l) : l[0]; g.computeBoundingSphere(); if (!['floor', 'cobble', 'ceil', 'rib', 'banner', 'cflame', 'pane', 'sigil', 'seal', 'sealDark', 'web', 'fungus', 'water', 'sky', 'beam', 'hole'].includes(k)) cast[mats[k].side === THREE.DoubleSide ? 1 : 0].push(g); const m = new THREE.Mesh(g, mats[k]); m.receiveShadow = !['cflame', 'sky', 'beam', 'hole'].includes(k); m.matrixAutoUpdate = false; c.g.add(m); l.forEach(x => x !== g && x.dispose()); }
     cast.forEach((l, i) => { if (!l.length) return; const m = new THREE.Mesh(solid3(l), SHELL[i]); m.castShadow = true; m.matrixAutoUpdate = false; m.renderOrder = -10; c.g.add(m); });
     for (const m of c.g.children) for (const n in m.geometry.attributes) m.geometry.attributes[n].onUpload(freed); for(const o of c.objs)c.g.add(o); }
-  const bmesh = {}; for (const b of breakables) { (bmesh[b.k] ||= []).push(b); } const insts = [];
+  const bmesh = {}; for (const b of breakables) { (bmesh[b.frost?'frostUrn':b.k] ||= []).push(b); } const insts = [];
   for (const k in bmesh) { const l = bmesh[k]; for (const { m, g } of pr(k)) { const im = new THREE.InstancedMesh(g, mats[m], l.length); im.castShadow = im.receiveShadow = true; im.userData.l = l; insts.push(im); l.forEach((b, i) => { b.m = new M4().compose(new V3(b.x, 0, b.z), new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), b.ry), new V3(b.s, b.s, b.s)); im.setMatrixAt(i, b.m); }); im.computeBoundingSphere(); group.add(im); } }
   const W = { works: rooms.find(o=>o.works)?.works, seed, depth, th, boss, H, room, rooms, start, exit, exitPos, open, id, flow, mats, group, chunks, solids, lights, flames, breakables, chests, spawns, tall, drips, decor, chains: hung, skies: vaults.skies, insts, F, isOpen, shut, secrets: hid, fy: (x, z) => F.at(x, z) };
   const bk = new Map(); for (const s of solids) { for (let z = (s.z - 1.2) / C | 0; z <= ((s.z + 1.2) / C | 0); z++) for (let x = (s.x - 1.2) / C | 0; x <= ((s.x + 1.2) / C | 0); x++) { const k = id(x, z); bk.has(k) ? bk.get(k).push(s) : bk.set(k, [s]); } } W.bk = bk;
