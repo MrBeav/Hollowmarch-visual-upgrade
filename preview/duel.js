@@ -2,14 +2,15 @@
 const counters=new WeakMap();
 export const aimedAt=(a,e)=>!a.thrust||counters.get(a)===e;
 const openings=new WeakMap();
-export function parry(a,target){
-  if(target?.alive) openings.set(a,{target,time:.95});
+export function parry(a,target,broken=false){
+  if(target?.alive) openings.set(a,{target,time:.95,broken});
   a.clash=.32;
 }
 export function tickDuel(a,dt){
   const o=openings.get(a);
   if(o&&((o.time-=dt)<=0||!o.target.alive)) openings.delete(a);
   a.clash=Math.max(0,(a.clash||0)-dt);
+  a.rimHint=Math.max(0,(a.rimHint||0)-dt);
   a.markTime=Math.max(0,(a.markTime||0)-dt);
 }
 export function commitAttack(a,heavy){
@@ -40,6 +41,12 @@ export function swordMotion(a,p,r,ez,m){
       r[2]+=turn*(arc*.22-.14*Math.sin(Math.PI*ez(.48,.94,t)));
       r[0]-=.18*arc;
     }
+  }
+  const rebound=Math.max(0,(a.markTime||0)/.26);
+  if(a.mark==='guard'){
+    p[2]+=.092*rebound;
+    r[0]-=.32*rebound;
+    r[2]+=(a.combo===1?-1:1)*.14*rebound;
   }
   const recoil=(a.clash||0)/.32*m;
   r[2]+=recoil*.17; p[2]+=recoil*.04;
@@ -80,7 +87,8 @@ export function duelHUD(a){
   const amount=o?o.time/.95:charge?Math.min(1,a.hv/.38):0;
   ring.style.strokeDasharray=amount*100+' 101';
   ring.style.color=label.style.color=o?'#91fff1':'#ffdc94';
-  const text=o?'RIPOSTE · LIGHT ATTACK':amount===1?'HEAVY READY':'';
+  const text=o?(o.broken?'GUARD BROKEN · LIGHT ATTACK':'RIPOSTE · LIGHT ATTACK'):
+    amount===1?'HEAVY READY':a.mark==='guard'&&a.rimHint>0?'STRIKE AGAIN TO BREAK':'';
   if(label.textContent!==text) label.textContent=text;
   hit.style.opacity=Math.min(1,(a.markTime||0)*7);
   hit.style.color=({guard:'#acbed6',critical:'#ffb64c',riposte:'#76ffee'})[a.mark]||'#fff3dc';
