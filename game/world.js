@@ -455,6 +455,61 @@ export function generate(seed, depth, planOnly = false) {
   // archers like a view: send some up to the galleries
   for (const q of spawns) if (q.kind === 'archer' && !q.set) { const o = rooms[room[id(q.x / C | 0, q.z / C | 0)]]; if (!o?.shape) continue; for (let z = o.z; z < o.z + o.d; z++) for (let x = o.x; x < o.x + o.w; x++) { const X = x * C + 1.5, Z = z * C + 1.5; if ('12'.includes(F.k[id(x, z)]) && spawns.every(s => Math.hypot(s.x - X, s.z - Z) > 1.6)) { q.x = X; q.z = Z; } } }
   // behind the false walls: a chest, candles, and whoever was walled in
+  // The seventh fare. Local +Z faces the passage. Keep decorative randomness
+  // separate so revisiting a saved seed never moves loot or monsters.
+  for(const [index,s] of hid.entries()){
+    const rand=rng(s.c*537+depth*199),yaw=Math.atan2(-s.a,-s.b),pi=Math.PI;
+    const ossuary=(index+depth)%2===0;
+    s.title=ossuary?'The Nameless Choir':'The Ferryman’s Toll';
+    s.inscription=ossuary?'“Six names on the stone. At low tide I still hear seven voices.”':
+      '“I counted six coins in the boat. The seventh was under my tongue.”';
+    const pieces=[];
+    const part=(m,g,...args)=>pieces.push({m,g:at(g,...args),s:.56});
+    const block=(m,w,h,d,x,y,z,tilt=0)=>part(m,bev(w,h,d,Math.min(.028,w*.15,h*.15,d*.15)),x,y,z,0,0,tilt);
+    const install=(x,z)=>{add(proto(pieces.splice(0)),x,0,z,yaw);};
+    // Pitted threshold, iron dogs and paired bronze notches remain after breach.
+    for(const side of [-1,1]){
+      for(let j=0;j<6;j++){
+        block(j%3?'wall':'trim',.21+rand()*.07,.4,.22,side*1.36,.21+j*.414,.05,side*(rand()-.5)*.04);
+        if(j===2||j===4)block('bronze',.18,.046,.05,side*1.36,.21+j*.414,.174);
+      }
+      for(let j=0;j<8;j++)part('cobble',lumpy(.035+rand()*.06,0,j),side*(1.06+rand()*.36),.03,.19+rand()*.29);
+    }
+    block('trim',2.46,.15,.19,0,2.51,.045);
+    for(let i=-3;i<=3;i++)block(i===0?'sigil':'bronze',.075,.075,.035,i*.19,2.51,.15,pi/4);
+    install(s.px-s.a*.015,s.pz-s.b*.015);
+    // Recessed memorial with a stone arch and a hammered bronze inscription.
+    for(const side of [-1,1]){
+      for(let j=0;j<4;j++)block(j===0?'trim':'drum',.32,.42,.32,side*1.22,.21+j*.43,.12);
+      block('trim',.5,.15,.46,side*1.22,1.75,.12);
+      block('stone',.5,.19,.52,side*1.22,.1,.15);
+    }
+    for(let i=0;i<15;i++){
+      const t=pi*(i+.5)/15;
+      block(i===7?'trim':i%2?'stone':'sealDark',.247,i===7?.43:.29,.33,1.2*Math.cos(t),1.78+1.2*Math.sin(t),.105,t-pi/2);
+    }
+    block('sealDark',1.89,1.49,.16,0,1.18,.08);
+    block('bronze',1.63,.51,.065,0,1.05,.18);
+    for(let j=0;j<4;j++)for(let i=0;i<23;i++){
+      if(rand()<.18)continue;
+      block('sealDark',.013,.038+rand()*.033,.009,(i-11)*.062,.906+j*.095,.215,(rand()-.5)*.84);
+    }
+    for(let i=0;i<7;i++){
+      const t=pi*(i+1)/8;
+      const x=.8*Math.cos(t),y=1.4+.77*Math.sin(t);
+      part('bronze',new THREE.TorusGeometry(.142,.017,7,24),x,y,.21);
+      if(ossuary)part('bone',skullGeo(.097),x,y,.245,0,.1*Math.sin(i),0);
+      else part(i===3?'sigil':'seal',new THREE.CylinderGeometry(.115,.115,.04,24),x,y,.215,pi/2);
+    }
+    const x=s.cx+s.a*2.82,z=s.cz+s.b*2.82;
+    install(x,z);
+    s.plaque={x:x-s.a*.38,z:z-s.b*.38};
+    for(const side of [-1,1]){
+      const u=x+side*s.b*1.17-s.a*.59,v=z-side*s.a*1.17-s.b*.59;
+      add(pr('candles'),u,0,v);
+      light(u,.49,v,.53,ossuary?[.33,.65,1]:[1,.50,.17],4);
+    }
+  }
   for (const s of hid) { chests.push({ x: s.cx, z: s.cz, ry: Math.atan2(-s.a, -s.b), rich: 1 }); solids.push({ x: s.cx, z: s.cz, r: .45 }); add(pr('candles'), s.cx + 1, 0, s.cz + .8); add(pr('bones'), s.cx - 1.1, 0, s.cz - .9, d2() * 6); light(s.cx + .6, 1.0, s.cz + .5, .55, [1, .62, .28], 7); }
   for (const q of hung) { const o = rooms[q.rm]; if (o) q.h = o.vy(q.x, q.z); q.n = Math.max(6, (q.h - q.low) / .085 | 0); }
   const kit = { quad, add, proto, at, bev, d2, H, id, isOpen, N, mats, rooms, ck }; raise(kit, F);

@@ -76,7 +76,7 @@ function groundFX(x,z,r,kind='dust',life=.6) { if (!W.open(x / C | 0,z / C | 0))
 function build(depth) {
   clearCombatFX(); resetActorTorches(); arrive.t && clearTimeout(arrive.t); if (W) { W.blade?.removeFromParent(); scene.remove(W.group); sweepOld(); emptyOut(W); oldW = W; } foes.forEach(e => { scene.remove(e.mesh); e.loose?.forEach(d => d.b.removeFromParent()); e.mesh.skeleton.dispose(); }); bolts.forEach(b => objs.remove(b.m)); objs.clear(); if (gone && lash > 0) { lash = 0; arms.L.stage = 2; arms.L.show(); } gone = null; foes = []; bolts = []; items = []; chests = [];
   phys?.free(); phys = null; decals?.clear(); waves?.clear(); W = generate(P.seed, depth); U.uMill.value.set(W.works?.x??-100,W.works?.z??-100,1,1); U.uToll.value.z = -100; for (const v of U.uFootWaves.value) v.z = -100; phys = new Props(W, bits ||= new Bits()); scene.add(bits.group); post.floor(W, N * 8); W.mats.beam.visible = !Q[S.q].shaft; W.moons = W.skies.slice(); W.bell = W.chests.find(c => c.bell); W.ledger = W.rooms.find(o => o.ledger)?.ledger; post.fx.uTC.value.set(...W.th.torch); activate(W); scene.add(W.group); flames.set([...W.flames, [0, -9, 0, .3]], W.th.torch); post.fx.uDens.value = W.th.dens; dust.mesh.material.uniforms.uE.value = depth % 3 === 0 ? 1 : 0; dust.mesh.material.uniforms.uMood.value=W.th.look||0;
-  W.spawns.forEach((s, i) => { const e = makeEnemy(s.kind, i, depth); e.x = s.x; e.z = s.z; e.home = [s.x, s.z]; e.y = W.fy(s.x, s.z); e.safe = [s.x, s.z]; e.mesh.position.set(s.x, e.y, s.z); pose(e, 1); scene.add(e.mesh); foes.push(e); });
+  W.spawns.forEach((s, i) => { const e = makeEnemy(s.kind, i, depth); e.spawnIndex=i; e.x = s.x; e.z = s.z; e.home = [s.x, s.z]; e.y = W.fy(s.x, s.z); e.safe = [s.x, s.z]; e.mesh.position.set(s.x, e.y, s.z); pose(e, 1); scene.add(e.mesh); foes.push(e); });
   W.chests.forEach(c => { const b = makeChest(); b.g.position.set(c.x, c.y || 0, c.z); b.g.rotation.y = c.ry; objs.add(b.g); chests.push({ ...c, ...b, open: 0, t: 0 }); });
   const s = W.start; P.x = s.cx * C + 1.5; P.z = s.cz * C + 1.5; collide(W, P, .5); let best = -1; for (let i = 0; i < 32; i++) { const a = i / 32 * 6.283; let d = 0; while (d < 25 && los(W, P.x, P.z, P.x - Math.sin(a) * d, P.z - Math.cos(a) * d)) d += .6; if (d > best) { best = d; P.yaw = a; } } P.pitch = 0; P.gy = P.vy = 0; P.safe = [P.x, P.z]; P.vx = P.vz = 0; P.key = false; P.depth = depth;
   if (bellPreview && P.atMill && W.works) {
@@ -93,6 +93,151 @@ function build(depth) {
   seenCells = new Uint8Array(N * N); mapDirty = true; W.fk = -1; cull(W, P.x, P.z);
 }
 function anim() { return P.anim ||= { st: 'idle', t: 0, combo: 0, block: 0, bt: 9, bob: 0, swayX: 0, swayY: 0, dash: 0, inv: 0, cast: 0, cd: 0, step: 0, hv: 0, regen: 0, land: 0 }; }
+// Manual snapshots are independent of the floor-start checkpoint.
+// Store gameplay state only. Rebuild meshes and rigid bodies from the seed.
+const manualKey=slot('hm.manual.v1');
+const fields=(obj,names)=>Object.fromEntries(names.split(' ').filter(k=>obj[k]!==undefined).map(k=>[k,obj[k]]));
+const foeKeys='x y z yaw home safe hp max seen slow cd ph3 pulse warning breach nextFire shield rimTime guardOpen';
+function snapshotRun(){
+  const {anim:motion,...player}=P;
+  player.inj={R:arms.R.dump(),L:arms.L.dump(),B:body.dump()};
+  const w=W.works,v=w?.pressure;
+  return {
+    version:1,when:Date.now(),player,location:w?.inside?'Tideworks':W.th.name,
+    motion:fields(motion||{},'cd cinder regen'),lash,
+    map:Array.from(seenCells),tolled:!!W.tolled,
+    chests:chests.map(c=>fields(c,'open out t')),
+    walls:W.secrets.map(s=>fields(s,'c hp gone read')),
+    altars:W.rooms.map(o=>!!o.altar?.used),
+    mill:w&&{cleared:w.cleared,read:w.rack?.read,valves:w.valves.map(q=>fields(q,'closed progress')),
+      vent:v.active&&!v.spent?{x:v.root.position.x,y:v.root.position.y,z:v.root.position.z,time:v.time}:null},
+    loot:items.map(i=>fields(i,'k x z n dmg r base ry')),
+    props:W.breakables.map(b=>b.alive?{...fields(b,'x y z hp'),fuse:burning.get(b),
+      rotation:b.body&&fields(b.body.rotation(),'x y z w')}:null),
+    enemies:foes.filter(e=>e.alive).map(e=>({
+      index:e.spawnIndex,type:e.lockkeeper?'lockkeeper':e.add?'summon':'native',
+      ...fields(e,foeKeys),lost:[...(e.lost||[])],
+      stagger:e.st==='stagger'?Math.max(0,(e.sg||.5)-e.t):0
+    }))
+  };
+}
+function readManual(){
+  const data=JSON.parse(localStorage.getItem(manualKey));
+  if(!data)return null;
+  const p=data.player;
+  if(data.version!==1||!Number.isInteger(p?.depth)||p.depth<1||!Number.isFinite(p.seed)||
+     !Number.isFinite(p.x)||!Number.isFinite(p.z)||!(p.hp>0)||data.map?.length!==N*N||
+     !['enemies','props','chests','walls','altars','loot'].every(k=>Array.isArray(data[k])))
+    throw Error('Unreadable save');
+  return data;
+}
+function updateSlot(){
+  const button=$('manualLoad'),info=$('manualInfo');
+  button.hidden=true;
+  info.textContent='';
+  try{
+    const data=readManual();
+    if(!data)return;
+    button.hidden=false;
+    info.textContent=data.location+' · Floor '+data.player.depth+' · Level '+data.player.lvl+' · '+
+      new Date(data.when).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'});
+  }catch{info.textContent='Could not read the saved game in this browser.'}
+}
+function saveManual(){
+  if(state!=='pause'||P.hp<=0)return;
+  const notice=$('saveNotice');
+  if(foes.some(e=>e.kind==='boss'&&!e.alive)){
+    notice.textContent='Finish the victory sequence before saving.';return;
+  }
+  try{
+    const data=snapshotRun(),encoded=JSON.stringify(data);
+    localStorage.setItem(manualKey,encoded);
+    if(localStorage.getItem(manualKey)!==encoded)throw Error('Storage unavailable');
+    notice.textContent='Saved on this browser at '+new Date(data.when).toLocaleTimeString()+'. Safe to abandon.';
+    updateSlot();
+  }catch(e){
+    console.warn(e);
+    notice.textContent='Save failed. Check browser storage before leaving.';
+  }
+}
+function restoreManual(data){
+  const p=data.player;
+  P={...newPlayer(),...p};
+  arms.R.load(P.inj?.R);arms.L.load(P.inj?.L);body.load(P.inj?.B);
+  lash=0;hands.end();equip();build(p.depth);
+  if(data.chests.length!==chests.length||data.props.length!==W.breakables.length||
+    data.walls.some((q,i)=>q.c!==W.secrets[i]?.c)||!!W.works!==!!data.mill)
+    throw Error('Floor layout changed');
+  Object.assign(P,p);
+  Object.assign(anim(),data.motion);
+  lash=data.lash||0;
+  if(lash>0){arms.L.stage=2;arms.L.show();lash=0;}
+  W.tolled=data.tolled;
+  W.rooms.forEach((o,i)=>{if(o.altar)o.altar.used=data.altars[i]});
+  seenCells.set(data.map);mapDirty=true;
+  W.secrets.forEach((wall,i)=>{
+    wall.hp=data.walls[i].hp;wall.read=data.walls[i].read;
+    if(data.walls[i].gone)openSecret(wall);
+  });
+  chests.forEach((c,i)=>{
+    const saved=data.chests[i];
+    if(saved.open){c.open=1;c.out=saved.out;moveChest(c,saved.t||0);}
+  });
+  W.breakables.forEach((b,i)=>{
+    const q=data.props[i];
+    if(!q){phys.remove(b);b.alive=false;return;}
+    Object.assign(b,fields(q,'x y z hp'));
+    if(b.body){
+      b.body.setTranslation({x:b.x,y:b.y+b.c,z:b.z},true);
+      if(q.rotation)b.body.setRotation(q.rotation,true);
+      phys.live=true;
+    }
+    if(q.fuse>0)burning.set(b,q.fuse);
+  });
+  const w=W.works;
+  if(w){
+    w.cleared=!!data.mill.cleared;
+    if(w.rack)w.rack.read=!!data.mill.read;
+    w.valves.forEach((q,i)=>Object.assign(q,data.mill.valves[i]));
+    const v=data.mill.vent;
+    if(v){w.pressure.prime(v.x,v.y-.055,v.z);w.pressure.time=v.time;}
+    w.tick(0,P);
+  }
+  const native=foes;
+  foes=[];
+  for(const q of data.enemies){
+    const e=q.type==='native'?native[q.index]:q.type==='lockkeeper'?
+      makeEnemy('lockkeeper',0,1):makeEnemy('skeleton',0,Math.max(1,p.depth-1));
+    if(!e)throw Error('Enemy layout changed');
+    if(q.type==='lockkeeper'){e.lockkeeper=true;e.kind='brute';w.guardian=e;}
+    if(q.type==='summon')e.add=true;
+    Object.assign(e,fields(q,foeKeys));
+    e.st=q.stagger?'stagger':e.seen?'chase':'idle';e.sg=q.stagger;e.t=0;
+    e.cd=Math.max(.6,e.cd||0);
+    e.mesh.position.set(e.x,e.y,e.z);e.mesh.rotation.y=e.yaw;
+    if(q.type!=='native')scene.add(e.mesh);
+    for(const name of q.lost)if(e.bones[name]&&!e.lost?.has(name))sever(e,name,{x:0,z:0},scene,0);
+    for(const part of e.loose||[])part.b.removeFromParent();
+    e.loose=[];
+    pose(e,.016);foes.push(e);
+  }
+  for(const e of native)if(!foes.includes(e)){scene.remove(e.mesh);e.mesh.skeleton.dispose();}
+  for(const q of data.loot){
+    const it=drop(q.k,q.x,q.z,null,q);
+    Object.assign(it,q);it.g.position.set(it.x,it.base,it.z);it.t=0;
+  }
+  hold=null;ft=0;fe=null;stop=hurt=shake=0;boom=null;
+  P.vx=P.vz=0;anim().inv=.65;
+  W.fk=-1;cull(W,P.x,P.z);stock(W,true);post.cut=true;
+}
+$('manualSave').onclick=saveManual;
+$('manualLoad').onclick=async()=>{
+  let data;
+  try{data=readManual();}catch{updateSlot();return;}
+  if(!data){updateSlot();return;}
+  await travel(data.player.depth,()=>restoreManual(data),1800,true);
+};
+
 function setup(fresh) { if (fresh) P = newPlayer(); else { P = { ...newPlayer(), ...save }; } delete P.anim; arms.R.load(P.inj?.R); arms.L.load(P.inj?.L); body.load(P.inj?.B); lash = 0; equip(); build(P.depth); keep(); }
 const arrive = d => { play(); hands.end(); anim().draw = .8; msg(P.atMill && W.works ? "The Tideworks" : W.th.name, d); goal(); clearTimeout(arrive.t); arrive.t = setTimeout(() => state === 'play' && tell(floorLine(P.depth), 5), d + 500); };
 // ---------------------------------------------------------------- the story scenes. They use the game's own renderer and hands
@@ -108,9 +253,17 @@ const newRun = async () => { lock(); await play3('open'); state = 'told'; await 
 async function victory() { if (P.depth === 3 && !P.home) { P.home = true; await play3('end'); } finish(true); post.fin.uniforms.uFade.value = 1; }
 function begin(fresh) { snd.start(); snd.set(S.vol); setup(fresh); sweepOld(); arrive(3200); }
 // everything that goes behind the loading screen: prep builds the floor, then warm() readies whatever is on it
-let stale = false; async function travel(depth, prep, min = 2600) { if (state === 'travel') return; state = 'travel'; snd.start(); snd.set(S.vol); K.clear(); mouse = [0, 0]; $('hud').hidden = true; for (const s of ['menu', 'pause', 'sets', 'end', 'perk']) $(s).hidden = true; lock(); await trip.open(depth); trip.bar(.03, 'Digging the halls');
-  try { await new Promise(r => setTimeout(r, 30)); prep?.(); post.fin.uniforms.uFade.value = 1; vis(true); view(0); await warm({ renderer, post, scene, cam, foes, W, arms, extras: lootSet }, (f, t) => trip.bar(.1 + f * .88, t)); } catch (e) { console.error(e); if (!W || W.depth !== depth) throw e; } sweepOld(); stale = false; resize();
-  if (!document.pointerLockElement && !free && !qs.has('test')) { await trip.close(min); $('trip').hidden = false; $('trip').classList.remove('out'); trip.bar(1); await trip.click(); $('trip').hidden = true; } else await trip.close(min); lt = performance.now(); if (prep) arrive(3200); else play(); if (!document.hasFocus() && !qs.has('test')) pause(); }
+let stale = false; async function travel(depth, prep, min = 2600, manual=false) { if (state === 'travel') return; state = 'travel'; snd.start(); snd.set(S.vol); K.clear(); mouse = [0, 0]; $('hud').hidden = true; for (const s of ['menu', 'pause', 'sets', 'end', 'perk']) $(s).hidden = true; lock(); await trip.open(depth); trip.bar(.03, 'Digging the halls');
+  try { await new Promise(r => setTimeout(r, 30)); if(manual){
+    try{prep();}catch(error){
+      console.warn(error);
+      await trip.close(0);$('trip').hidden=true;
+      if(document.pointerLockElement)document.exitPointerLock();
+      if(W)W.depth=0;
+      menu();$('manualInfo').textContent='This save could not be restored. Its data has been kept.';return;
+    }
+  }else prep?.(); post.fin.uniforms.uFade.value = 1; vis(true); view(0); await warm({ renderer, post, scene, cam, foes, W, arms, extras: lootSet }, (f, t) => trip.bar(.1 + f * .88, t)); } catch (e) { console.error(e); if (!W || W.depth !== depth) throw e; } sweepOld(); stale = false; resize();
+  if (!document.pointerLockElement && !free && !qs.has('test')) { await trip.close(min); $('trip').hidden = false; $('trip').classList.remove('out'); trip.bar(1); await trip.click(); $('trip').hidden = true; } else await trip.close(min); lt = performance.now(); if(manual){play();goal();msg('Game loaded',1800);for(let i=0;i<(P.pendingPerks||0);i++)queuePerk(P);}else if (prep) arrive(3200); else play(); if (!document.hasFocus() && !qs.has('test')) pause(); }
 const enter = fresh => travel(fresh ? 1 : save?.depth || 1, () => setup(fresh));
 function play() { show(null); state = 'play'; lock(); $('hud').hidden = false; }
 function show(id) { for (const s of ['load', 'menu', 'pause', 'sets', 'perk', 'end']) $(s).hidden = s !== id; if (id === 'pause' && P) refreshEquipment(); }
@@ -121,7 +274,7 @@ function refreshEquipment() {
 let free = false; function lock() { const c = $('c'); try { const p = c.requestPointerLock?.({ unadjustedMovement: true }); p?.catch?.(() => { try { const r = c.requestPointerLock(); r?.catch?.(() => free = true); } catch { free = true; } }); if (!c.requestPointerLock) free = true; } catch { free = true; } }
 document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) free = false; else if (state === 'play' && !free) pause(); });
 document.addEventListener('pointerlockerror', () => { free = true; });
-function pause() { if (state !== 'play') return; state = 'pause'; show('pause'); K.clear(); mouse = [0, 0]; if (document.pointerLockElement) document.exitPointerLock(); }
+function pause() { if (state !== 'play') return; $('saveNotice').textContent='Saving replaces the previous manual save on this browser.'; state = 'pause'; show('pause'); K.clear(); mouse = [0, 0]; if (document.pointerLockElement) document.exitPointerLock(); }
 // ---------------------------------------------------------------- input
 const K = new Set(); let mouse = [0, 0], sx = 0, sy = 0;
 addEventListener('keydown', e => { if (state === 'play') { if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'KeyF'].includes(e.code)) e.preventDefault(); if (e.repeat) return; K.add(e.code); act(e.code); } else if (e.code === 'Escape' && state === 'pause' && !$('pause').hidden) resume(); });
@@ -321,7 +474,16 @@ function strike() { // sword arc: enemies, then breakables, then bare stone
   for (const b of W.breakables) if (b.alive) { const dx = b.x - P.x, dz = b.z - P.z, l = Math.hypot(dx, dz); if (l < 2.15 && (dx * fx + dz * fz) / l > .55 && Math.abs((b.y || 0) - P.gy) < 1.2) { batter(b, a.heavy ? 2 : 1, fx + [.5, -.5, 0, 0][a.combo] * -fz, fz + [.5, -.5, 0, 0][a.combo] * fx, a.heavy ? 4.6 : 2.7); any = true; } }
   for (const c of phys.chains) if (Math.hypot(c.x - P.x, c.z - P.z) < 3 && c.hit(P.x + fx * 1.4, P.z + fz * 1.4, fx + [.8, -.8, 0, 0][a.combo] * -fz, fz + [.8, -.8, 0, 0][a.combo] * fx, P.gy + .8, P.gy + 2.6, a.heavy ? 5 : 3)) { any = true; snd.play('chain'); }
   if(disturbDecor(W,P.x+fx*1.65,P.gy+1.85,P.z+fz*1.65,a.heavy?1.35:1.0,a.heavy?1.5:.8,fx,fz)) snd.play('chain',0,.35);
-  a.kd = [-1, 1, 0, 0][a.combo]; if (!any && thump(P.x + fx * 1.9, P.z + fz * 1.9, a.heavy ? 2 : 1)) any = true; if (any) { stop = a.thrust ? .095 : a.heavy ? .12 : a.combo === 2 ? .075 : .05; a.kick = a.heavy ? 1.6 : a.combo === 2 ? 1.1 : .7; shake = Math.max(shake, a.heavy ? .4 : .18); } else { for (let i = 4; i < 17; i++) { const t = i * .1, x = P.x + d.x * t, y = P.y + d.y * t, z = P.z + d.z * t; if (!W.open(x / C | 0, z / C | 0) || y < W.fy(x, z) + .05) { const q = new V3(x - d.x * .1, y - d.y * .1, z - d.z * .1); sparks.burst(q, 14, 2.6, [10, 5.5, 1.6], .01, .3, 9); sparks.burst(q, 3, .4, [.12, .11, .10], -.35, .7, -.1); snd.play('block', 0, .35); a.kick = .6; const gd = W.fy(x, z), nf = W.open(x / C | 0, z / C | 0) && y < gd + .05, n = nf ? new V3(0, 1, 0) : wallNormal(x - d.x * .1, z - d.z * .1, x, z), hx = nf ? x : n.x ? Math.round(x / C) * C : x, hz = nf ? z : n.z ? Math.round(z / C) * C : z; decals.add(MARK.cut, hx + n.x * .035, nf ? gd + .004 : y, hz + n.z * .035, n, a.heavy ? .8 : .55, a.heavy ? .3 : .2, nf ? -P.yaw : [.5, -.5, 1.4, 1.5][a.combo] + (Math.random() - .5) * .3); combatFX.impact(q,n,'stone',a.heavy ? 1.35 : .9); chips.burst('stone', q.x, q.y, q.z, a.heavy ? 9 : 5, 1.6, .022, { x: n.x * .7, z: n.z * .7 }); break; } } } }
+  a.kd = [-1, 1, 0, 0][a.combo]; if(!any)for(const wall of W.secrets){
+    if(wall.gone)continue;
+    const toward=fx*wall.a+fz*wall.b;
+    if(toward<.4)continue;
+    const t=((wall.px-P.x)*wall.a+(wall.pz-P.z)*wall.b)/toward;
+    if(t<0||t>reach)continue;
+    const x=P.x+fx*t,z=P.z+fz*t;
+    if(Math.hypot(x-wall.px,z-wall.pz)>1.42)continue;
+    if(thump(x+wall.a*.08,z+wall.b*.08,a.heavy?2:1)){any=true;break;}
+  } if (any) { stop = a.thrust ? .095 : a.heavy ? .12 : a.combo === 2 ? .075 : .05; a.kick = a.heavy ? 1.6 : a.combo === 2 ? 1.1 : .7; shake = Math.max(shake, a.heavy ? .4 : .18); } else { for (let i = 4; i < 17; i++) { const t = i * .1, x = P.x + d.x * t, y = P.y + d.y * t, z = P.z + d.z * t; if (!W.open(x / C | 0, z / C | 0) || y < W.fy(x, z) + .05) { const q = new V3(x - d.x * .1, y - d.y * .1, z - d.z * .1); sparks.burst(q, 14, 2.6, [10, 5.5, 1.6], .01, .3, 9); sparks.burst(q, 3, .4, [.12, .11, .10], -.35, .7, -.1); snd.play('block', 0, .35); a.kick = .6; const gd = W.fy(x, z), nf = W.open(x / C | 0, z / C | 0) && y < gd + .05, n = nf ? new V3(0, 1, 0) : wallNormal(x - d.x * .1, z - d.z * .1, x, z), hx = nf ? x : n.x ? Math.round(x / C) * C : x, hz = nf ? z : n.z ? Math.round(z / C) * C : z; decals.add(MARK.cut, hx + n.x * .035, nf ? gd + .004 : y, hz + n.z * .035, n, a.heavy ? .8 : .55, a.heavy ? .3 : .2, nf ? -P.yaw : [.5, -.5, 1.4, 1.5][a.combo] + (Math.random() - .5) * .3); combatFX.impact(q,n,'stone',a.heavy ? 1.35 : .9); chips.burst('stone', q.x, q.y, q.z, a.heavy ? 9 : 5, 1.6, .022, { x: n.x * .7, z: n.z * .7 }); break; } } } }
 const wallNormal = (x0, z0, x1, z1) => { const cx = x0 / C | 0, cz = z0 / C | 0, ex = x1 / C | 0, ez = z1 / C | 0; return ex !== cx && !W.open(ex, cz) ? new V3(Math.sign(cx - ex), 0, 0) : new V3(0, 0, Math.sign(cz - ez) || 1); };
 // a light blow knocks a barrel or crate about, the next one (or any heavy blow) breaks it
 function batter(b, n, dx, dz, v) { if (!b.body) { smash(b, dx, dz, v); return; } b.hp -= n; if (b.hp <= 0) { smash(b, dx, dz, v); return; } phys.knock(b, dx, dz, v); snd.play('knock', ...pan(b.x, b.z)); chips.burst('wood', b.x - dx * b.r, (b.y || 0) + .5, b.z - dz * b.r, 7, 1.8, .03, { x: -dx * .4, z: -dz * .4 }); sparks.burst(new V3(b.x - dx * b.r, (b.y || 0) + .5, b.z - dz * b.r), 3, .5, [.12, .10, .08], -.35, .7, -.1); }
@@ -417,8 +579,15 @@ function kill(e, d, push) { if (!e.alive) return; e.alive = false; if(e.lockkeep
     snd.play('level'); msg('Undertow acquired · R',3000);
     log('+35 gold · +35 health · R slows nearby enemies');goal();
   }
-  if (e.fell) [e.x, e.z] = e.safe; shatter(e, d, push); snd.play('die', ...pan(e.x, e.z)); sparks.burst(new V3(e.x, e.y + 1, e.z), 9, .8, [.1, .09, .08], -.8, 1.5, -.15); if (e.kind === 'spider') decals.floor(MARK.splat, e.x, e.z, 1.7); else { chips.burst('bone', e.x, e.y + e.K.scale, e.z, 24, 2.4, .035, { x: d.x * .3, z: d.z * .3 }); decals.floor(MARK.dust, e.x, e.z, 2, .6); } P.kills++; P.xp += e.K.xp * (1 + (P.depth - 1) * .15); if (e.kind === 'keeper') { drop('key', e.x, e.z); drop('weapon', e.x + .6, e.z); } else if (e.kind === 'boss') { waves.clear(); groundFX(e.x,e.z,5,'dust',1.3); combatFX.pulse(new V3(e.x,e.y+1.8,e.z),'boss',1.4,.85); foes.forEach(f => { if (f.alive && f.add) { f.alive = false; shatter(f, { x: 0, z: 0 }, .6); } }); stop = .5; msg('The Warden falls', 4000); snd.play('level'); drop('weapon', e.x + 1, e.z); setTimeout(victory, 5200); } else if (e.add) { if (Math.random() < .3) drop(Math.random() < .5 ? 'potion' : 'mana', e.x, e.z); } else { const r = Math.random(); if (r < .5) drop('gold', e.x, e.z); else if (r < .63) drop('potion', e.x, e.z); else if (r < .72) drop('mana', e.x, e.z); else if (r < .77) drop('weapon', e.x, e.z); } if (P.xp >= need(P.lvl)) { P.xp -= need(P.lvl); P.lvl++; setTimeout(perk, 550); } }
-function perk() { if (state !== 'play') { if (P.hp > 0) setTimeout(perk, 500); return; } state = 'perk'; if (document.pointerLockElement) document.exitPointerLock(); mouse = [0, 0]; K.clear(); snd.play('level'); show('perk'); $('cards').replaceChildren(...[...PERKS].sort(() => Math.random() - .5).slice(0, 3).map(([n, t, f]) => { const b = document.createElement('button'), s = document.createElement('strong'); s.textContent = n; const desc = document.createElement('span'); desc.textContent = t; b.dataset.school = ['Oxblood', 'Deep Lungs', 'Fleet Foot'].includes(n) ? 'vitality' : ['Kindled Veins', 'Ember Well'].includes(n) ? 'magic' : 'arms'; b.append(s, desc); b.onclick = () => { if (performance.now() < perkAt) return; pick(n, t, f, b); }; return b; })); $('sure').hidden = true; $('cards').inert = false; perkAt = performance.now() + (qs.has('test') ? 0 : 700); $('perk').focus(); }
+  if (e.fell) [e.x, e.z] = e.safe; shatter(e, d, push); snd.play('die', ...pan(e.x, e.z)); sparks.burst(new V3(e.x, e.y + 1, e.z), 9, .8, [.1, .09, .08], -.8, 1.5, -.15); if (e.kind === 'spider') decals.floor(MARK.splat, e.x, e.z, 1.7); else { chips.burst('bone', e.x, e.y + e.K.scale, e.z, 24, 2.4, .035, { x: d.x * .3, z: d.z * .3 }); decals.floor(MARK.dust, e.x, e.z, 2, .6); } P.kills++; P.xp += e.K.xp * (1 + (P.depth - 1) * .15); if (e.kind === 'keeper') { drop('key', e.x, e.z); drop('weapon', e.x + .6, e.z); } else if (e.kind === 'boss') { waves.clear(); groundFX(e.x,e.z,5,'dust',1.3); combatFX.pulse(new V3(e.x,e.y+1.8,e.z),'boss',1.4,.85); foes.forEach(f => { if (f.alive && f.add) { f.alive = false; shatter(f, { x: 0, z: 0 }, .6); } }); stop = .5; msg('The Warden falls', 4000); snd.play('level'); drop('weapon', e.x + 1, e.z); const winner=P; setTimeout(()=>{if(P===winner&&P.hp>0&&state!=='menu')victory();},5200); } else if (e.add) { if (Math.random() < .3) drop(Math.random() < .5 ? 'potion' : 'mana', e.x, e.z); } else { const r = Math.random(); if (r < .5) drop('gold', e.x, e.z); else if (r < .63) drop('potion', e.x, e.z); else if (r < .72) drop('mana', e.x, e.z); else if (r < .77) drop('weapon', e.x, e.z); } if (P.xp >= need(P.lvl)) { P.xp -= need(P.lvl); P.lvl++; P.pendingPerks=(P.pendingPerks||0)+1;queuePerk(P); } }
+function queuePerk(player){
+  setTimeout(()=>{
+    if(P!==player||P.hp<=0||state==='menu'||state==='end'||!P.pendingPerks)return;
+    if(state!=='play')return queuePerk(player);
+    P.pendingPerks--;perk();
+  },550);
+}
+function perk() { state = 'perk'; if (document.pointerLockElement) document.exitPointerLock(); mouse = [0, 0]; K.clear(); snd.play('level'); show('perk'); $('cards').replaceChildren(...[...PERKS].sort(() => Math.random() - .5).slice(0, 3).map(([n, t, f]) => { const b = document.createElement('button'), s = document.createElement('strong'); s.textContent = n; const desc = document.createElement('span'); desc.textContent = t; b.dataset.school = ['Oxblood', 'Deep Lungs', 'Fleet Foot'].includes(n) ? 'vitality' : ['Kindled Veins', 'Ember Well'].includes(n) ? 'magic' : 'arms'; b.append(s, desc); b.onclick = () => { if (performance.now() < perkAt) return; pick(n, t, f, b); }; return b; })); $('sure').hidden = true; $('cards').inert = false; perkAt = performance.now() + (qs.has('test') ? 0 : 700); $('perk').focus(); }
 // it often opens mid-fight, so stray clicks are ignored for a moment and nothing is taken without a yes
 let perkAt = 0; function pick(n, t, f, card) { const no = () => { $('sure').hidden = true; $('cards').inert = false; card.focus(); }, at0 = performance.now() + (qs.has('test') ? 0 : 350); $('sn').textContent = `Take ${n}?`; $('sd').textContent = t; $('cards').inert = true; $('sure').hidden = false; $('no').onclick = no; $('sure').onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); no(); } };
   $('yes').onclick = () => { if (performance.now() < at0) return; $('yes').onclick = null; f(P); P.max += 4; P.hp = Math.min(P.max, P.hp + 14); log(`${n} taken`); play(); }; $('no').focus(); }
@@ -443,10 +612,10 @@ function keyModel() { LG.key ||= [at(new THREE.TorusGeometry(.075, .015, 8, 22),
 function lootSet() { const b = makeChest(); b.pile.visible = true; const q = bolts.length, out = [...flask('potion'), ...flask('mana'), ...keyModel(), part(coinPile(), coinMat()), new THREE.Sprite(halo([1, 1, 1])), b.g, arms.L.cutoff(), hands.group()]; for (const [m, ar] of [[true, false], [false, false], [false, true]]) { shoot(0, 0, 0, new V3(0, 0, 1), 0, 0, m, ar); out.push(bolts.pop().m); } return out; }
 // nothing is lost down a hole: slide it to the nearest firm ground
 function settle(p) { if (W.fy(p.x, p.z) > -1.5) return; for (let q = .4; q < 9; q += .4) for (let i = 0; i < 16; i++) { const x = p.x + Math.cos(i * .3927) * q, z = p.z + Math.sin(i * .3927) * q; if (W.open(x / C | 0, z / C | 0) && W.fy(x, z) > -1.5 && W.fy(x + .4, z) > -1.5 && W.fy(x - .4, z) > -1.5 && W.fy(x, z + .4) > -1.5 && W.fy(x, z - .4) > -1.5) { p.x = x; p.z = z; return; } } }
-function drop(k, x, z, from) { const g = new THREE.Group(); let it = { k, x, z, g, t: Math.random() * 6 }, col = [1.4, .9, .3];
+function drop(k, x, z, from, savedItem) { const g = new THREE.Group(); let it = { k, x, z, g, t: Math.random() * 6 }, col = [1.4, .9, .3];
   if (k === 'gold') { it.n = 4 + Math.random() * 14 * P.depth | 0; const c = new THREE.Mesh(coinPile(), coinMat()); c.castShadow = true; g.add(c); } else if (k === 'potion' || k === 'mana') { col = k === 'mana' ? [.25, .6, 1.8] : [1.8, .18, .1]; g.add(...flask(k)); } else if (k === 'key') { col = [2.2, 1.4, .35]; g.add(...keyModel()); }
-  else { const r = Math.min(4, Math.max(0, Math.floor(Math.random() ** 1.4 * 3.2 + P.depth * .35) + (from?.rich ? 1 : 0))); it.r = r; it.dmg = (17 + P.depth * 5 + r * 5 + Math.random() * 6); it.n = W1[r] + ' ' + W2[Math.random() * 5 | 0]; col = RC[r]; const w = sword(it.n); w.rotation.z = Math.PI; w.position.y = .95; g.add(w); it.w = w; }
-  const hal = new THREE.Sprite(halo(col)); hal.scale.setScalar(k === 'weapon' || k === 'key' ? 1.15 : .6); hal.position.y = k === 'weapon' ? .55 : .22; g.add(hal); if (k === 'weapon') it.hal = hal; it.base = k === 'gold' ? .02 : k === 'weapon' ? .1 : .16; const p = { x, z }; if (!from?.rise) { collide(W, p, .3); settle(p); } it.x = p.x; it.z = p.z; it.base += from?.rise ? 0 : W.fy(p.x, p.z); g.position.set(it.x, it.base, it.z); objs.add(g); items.push(it); if (from?.rise) { it.rise = 0; it.ry = from.ry; it.base = .34 + (from.h || 0); riseTo(it); } else if (from) { it.pop = { x: from.x, z: from.z, y: from.y, x1: it.x, z1: it.z, t: 0, d: .62 + Math.random() * .16, h: .55 + Math.random() * .3 }; g.position.set(from.x, from.y, from.z); } return it; }
+  else { const r = savedItem?.r ?? Math.min(4, Math.max(0, Math.floor(Math.random() ** 1.4 * 3.2 + P.depth * .35) + (from?.rich ? 1 : 0))); it.r = r; it.dmg = (17 + P.depth * 5 + r * 5 + Math.random() * 6); it.n = savedItem?.n ?? (W1[r] + ' ' + W2[Math.random() * 5 | 0]); col = RC[r]; const w = sword(it.n); w.rotation.z = Math.PI; w.position.y = .95; g.add(w); it.w = w; }
+  const hal = new THREE.Sprite(halo(col)); hal.scale.setScalar(k === 'weapon' || k === 'key' ? 1.15 : .6); hal.position.y = k === 'weapon' ? .55 : .22; g.add(hal); if (k === 'weapon') it.hal = hal; it.base = k === 'gold' ? .02 : k === 'weapon' ? .1 : .16; const p = { x, z }; if (!savedItem && !from?.rise) { collide(W, p, .3); settle(p); } it.x = p.x; it.z = p.z; it.base += from?.rise ? 0 : W.fy(p.x, p.z); g.position.set(it.x, it.base, it.z); objs.add(g); items.push(it); if (from?.rise) { it.rise = 0; it.ry = from.ry; it.base = .34 + (from.h || 0); riseTo(it); } else if (from) { it.pop = { x: from.x, z: from.z, y: from.y, x1: it.x, z1: it.z, t: 0, d: .62 + Math.random() * .16, h: .55 + Math.random() * .3 }; g.position.set(from.x, from.y, from.z); } return it; }
 // a sword lies along the chest among the coins, then lifts, turns point down and hangs over the open lid
 function riseTo(i) { const e = (a, b) => { const t = clamp((i.rise - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }, up = e(0, .8), turn = e(.25, 1), L = i.w.userData.tip; i.w.rotation.z = Math.PI * (.5 + .5 * turn); i.w.position.set((1 - turn) * L * .34, lerp(-.02, .95, up), 0); i.w.scale.setScalar(lerp(.7, 1, up)); i.g.children.forEach(c => { if (c.isSprite) c.material.opacity = up; }); }
 let ht; function halo(c) { if (!ht) { const q = document.createElement('canvas'); q.width = q.height = 64; const x = q.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(.25, '#666'); g.addColorStop(1, '#000'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); ht = new THREE.CanvasTexture(q); } const m = new THREE.SpriteMaterial({ map: ht, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }); m.color.setRGB(c[0] * .5, c[1] * .5, c[2] * .5); return m; }
@@ -485,6 +654,23 @@ function loot(dt) { hold = null; let hd = 1.9; const look = (x, z, r) => { const
       else log('Six brass tokens. A seventh hook drips river water.');
       rack.read=true;
     }};
+  }
+  for(const wall of W.secrets){
+    if(hold)break;
+    if(!wall.gone){
+      const x=wall.px-wall.a*.12,z=wall.pz-wall.b*.12;
+      if(look(x,z,2.15)<2.15){
+        hold={t:'Examine the seven bronze marks',f:()=>{
+          snd.play('knock',0,.75);
+          log(wall.hp<3?'The mortar is giving way. Strike again.':'A hollow sound. A heavy strike might crack the mortar.');
+        }};
+      }
+    }else if(wall.plaque&&look(wall.plaque.x,wall.plaque.z,2.15)<2.15){
+      hold={t:'Read the bronze inscription',f:()=>{
+        if(!wall.read){wall.read=true;P.gold+=7;snd.play('gold');msg('Seven ferry coins · +7 gold',2200);}
+        tell(wall.inscription,6);
+      }};
+    }
   }
   const book = W.ledger;
   if (book && !hold && look(book.x,book.z,2.35)<2.35) {
@@ -578,8 +764,9 @@ function ground(dt) { const a = anim(), g = W.fy(P.x, P.z); a.wet = W.F.wet(P.x,
   else { P.gy += (g - P.gy) * (1 - Math.exp(-dt * 20)); P.vy = 0; if (g > -1.5 && a.dash <= 0) { let ok = true; for (const [i, j] of [[.7, 0], [-.7, 0], [0, .7], [0, -.7]]) if (W.fy(P.x + i, P.z + j) < -1.5) ok = false; if (ok) P.safe = [P.x, P.z]; } } P.y = 1.66 + P.gy; }
 function die() { const a = anim(); hands.end(); P.hp = 0; state = 'dead'; a.dead = 0; snd.play('gate'); store.set('hm.run', null); save = null; setTimeout(() => finish(false), 2600); }
 // a hollow sound, then the wall comes down
+function openSecret(s){const c=s.c;s.gone = true; W.shut.delete(c); if(phys.shut)phys.open(c); post.open(c % N, c / N | 0, 8, N * 8); s.g.visible = false; const L = 8, cx = c % N, cz = c / N | 0; for (let j = 0; j < L; j++) for (let i = 0; i < L; i++) W.occ[(cz * L + j) * N * L + cx * L + i] = 0; W.fk = -1; }
 function thump(x, z, n) { const c = W.id(x / C | 0, z / C | 0), s = W.secrets.find(q => q.c === c && !q.gone); if (!s || !W.shut.has(c)) return false; s.hp -= n; const nx = -s.a, nz = -s.b; chips.burst('stone', s.px + nx * .1, 1.2, s.pz + nz * .1, 16, 2.2, .04, { x: nx * .8, z: nz * .8 }); sparks.burst(new V3(s.px + nx * .15, 1.2, s.pz + nz * .15), 6, .7, [.13, .12, .10], -.5, 1, -.1); snd.play(s.hp > 0 ? 'block' : 'smash', 0, .9); snd.play('boom', 0, .35);
-  if (s.hp <= 0) { s.gone = true; W.shut.delete(c); phys.open(c); post.open(c % N, c / N | 0, 8, N * 8); s.g.visible = false; const L = 8, cx = c % N, cz = c / N | 0; for (let j = 0; j < L; j++) for (let i = 0; i < L; i++) W.occ[(cz * L + j) * N * L + cx * L + i] = 0; W.fk = -1; for (let i = 0; i < 4; i++) chips.burst('stone', s.px + s.b * (Math.random() - .5) * 2.4, .4 + i * .6, s.pz + s.a * (Math.random() - .5) * 2.4, 34, 2.8, .1, { x: nx * .7, z: nz * .7 }); sparks.burst(new V3(s.px, 1.2, s.pz), 26, 1.6, [.15, .135, .115], -.9, 1.8, -.12); decals.floor(MARK.dust, s.px + nx * .6, s.pz + nz * .6, 3, .9); shake = .9; snd.play('boom'); snd.play('gate'); msg('A hidden room', 2600); (P.found = (P.found || 0) + 1); cull(W, P.x, P.z); } return true; }
+  if (s.hp <= 0) { openSecret(s); for (let i = 0; i < 4; i++) chips.burst('stone', s.px + s.b * (Math.random() - .5) * 2.4, .4 + i * .6, s.pz + s.a * (Math.random() - .5) * 2.4, 34, 2.8, .1, { x: nx * .7, z: nz * .7 }); sparks.burst(new V3(s.px, 1.2, s.pz), 26, 1.6, [.15, .135, .115], -.9, 1.8, -.12); decals.floor(MARK.dust, s.px + nx * .6, s.pz + nz * .6, 3, .9); shake = .9; snd.play('boom'); snd.play('gate'); msg(s.title||'A hidden room', 2600); (P.found = (P.found || 0) + 1); cull(W, P.x, P.z); } return true; }
 const hooks = { snd: (k, x, z, g) => { const [p, v] = pan(x, z); snd.play(k, p, v * g); }, dust: (x, y, z) => sparks.burst(new V3(x, y, z), 8, 1.2, [.13, .12, .10], -.4, .9, -.1), fire: (o, d, k) => { const s = 4.2 * k + Math.random() * 1.4 * k; const u = .12 + Math.random() * .3 * k; sparks.add(o[0] + d[0] * u, o[1] + (Math.random() - .5) * .1, o[2] + d[1] * u, d[0] * s + (Math.random() - .5) * .8 * k, .5 * k + (Math.random() - .5) * .5, d[1] * s + (Math.random() - .5) * .8 * k, 5.5, 1.7, .25, (.07 + Math.random() * .13) * (k > .5 ? 1 : .2), .3 + Math.random() * .35, -1.6); },
   hurt: (m, x, z, what) => { const a = anim(); if (a.inv > 0 || a.pull > 0) return; const b = a.block; a.block = 0; hitPlayer(m * (1 + (P.depth - 1) * .1), x, z, null, what === 'blade'); a.block = b; }, hit: (e, m, d) => { if (e.kind === 'boss') return; damage(e, m, d || { x: Math.random() - .5, z: Math.random() - .5 }, false, 1.3); } };
 function view(dt) { const a = anim(), k = 1 - Math.exp(-dt * 12), m = S.shk; shake = Math.max(0, shake - dt * 1.6); hurt = Math.max(0, hurt - dt * 1.7); const sh = shake * shake * .16 * m, b = Math.min(1, (a.v || 0) / 4) * m; let y = P.y + (a.wet ? Math.sin(T * 1.7) * .02 : 0) + Math.sin(a.bob * 2) * .028 * b; if (state === 'dead') { a.dead += dt; y = lerp(P.y, P.gy + .3, Math.min(1, a.dead * 1.1) ** 2); } cam.position.set(P.x + Math.cos(P.yaw) * Math.cos(a.bob) * .02 * b, y, P.z - Math.sin(P.yaw) * Math.cos(a.bob) * .02 * b); a.kick = Math.max(0, (a.kick || 0) - dt * 7 * (.4 + (a.kick || 0))); const kk = a.kick * m, sw = a.st === 'swing' ? Math.sin(Math.min(1, a.t / (a.heavy ? .62 : .43)) * Math.PI) * m : 0, kd = [-1, 1, 0, 0][a.combo] || 0; { const f = S.fov + (tale?.fov || 0) - kk * 2.4 + (a.dash > 0 ? 5 : 0) * m; if (Math.abs(cam.fov - f) > .02) { cam.fov += (f - cam.fov) * (1 - Math.exp(-dt * 22)); cam.updateProjectionMatrix(); } } cam.rotation.set(P.pitch + hands.head() * m + (Math.random() - .5) * sh - kk * .012 - sw * (kd ? .004 : .02), P.yaw + (Math.random() - .5) * sh - kd * sw * .018, (state === 'dead' ? Math.min(1, a.dead) * .9 : 0) + Math.cos(a.bob) * .003 * b + (Math.random() - .5) * sh * .6 + kd * (sw * .014 + kk * .012)); a.swayX = lerp(a.swayX, clamp(sx * .0011, -.06, .06), k); a.swayY = lerp(a.swayY, clamp(sy * .0011, -.05, .05), k); sx = sy = 0;
@@ -803,7 +990,7 @@ function sim(dt) { if (stop > 0) { stop -= dt; dt *= .06; } T += dt; U.uTime.val
 function menuCam(dt) { flames.handWind.value.set(0,0,0); T += dt; U.uTime.value = T; const s = menuCam.s, M = menuCam.m; cam.position.set(s.x + Math.sin(T * .1) * .35, 1.22 + Math.sin(T * .17) * .07, s.z + Math.cos(T * .1) * .35); if (Math.abs(cam.fov - 56) > .1) { cam.fov = 56; cam.updateProjectionMatrix(); } cam.rotation.set(-.03, s.a + Math.sin(T * .07) * .07, 0); cam.updateMatrixWorld(true); vis(false); const f = .88 + .12 * Math.sin(T * 13.1) * Math.sin(T * 7.3) + .08 * Math.sin(T * 4.1);
   torch.position.set(M.x + Math.sin(T * 9.7) * .02, .62 + Math.sin(T * 11.3) * .03, M.z + Math.cos(T * 8.9) * .02); torch.intensity = 34 * f; post.fx.uPL.value.copy(torch.position); post.fx.uPC.value.set(1, .55, .25).multiplyScalar(1.6 * f); flames.a.setXYZW(W.flames.length, M.x, .20, M.z, .95); flames.a.needsUpdate = true; if (Math.random() < dt * 26) sparks.add(M.x + (Math.random() - .5) * .25, .35, M.z + (Math.random() - .5) * .25, (Math.random() - .5) * .35, .7 + Math.random() * .8, (Math.random() - .5) * .35, 9, 3.2, .5, .006 + Math.random() * .006, 1.2 + Math.random(), -.35);
   ceilingDrips(); ambientFlames(); swayDecor(W,dt,T,cam.position,null); phys?.sway(dt,{x:cam.position.x,z:cam.position.z},[]); for (const e of M.cast) { mind(e, dt, ENV, IDLE); const g = 1 - Math.exp(-dt * 8), ox = e.x, oz = e.z; e.v.x += (IDLE.vx - e.v.x) * g; e.v.z += (IDLE.vz - e.v.z) * g; e.x += e.v.x * dt; e.z += e.v.z * dt; if (!e.im.hold) collide(W, e, e.K.r, 0, true); e.move = Math.hypot(e.x - ox, e.z - oz) / Math.max(dt, .001); let dy = (IDLE.face ?? e.yaw) - e.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); e.yaw += dy * (1 - Math.exp(-dt * 5)); e.mesh.position.set(e.x, W.fy(e.x, e.z), e.z); e.mesh.rotation.y = e.yaw; e.mesh.visible = true; e.mesh.userData.lod(e.mesh.position.distanceTo(cam.position)); setFx(e.fx ||= foeFx(e)); pose(e, dt); } wallShadows(dt,cam.position); sparks.step(dt); }
-function menu() { clearCombatFX(); state = 'menu'; if (!P || P.hp <= 0 || !W || W.depth !== 1) { P = newPlayer(); if (!W || W.depth !== 1) { P.seed = 4242; build(1); } } $('hud').hidden = true; $('cont').hidden = !save; if (save) $('cont').textContent = `Continue on floor ${save.depth}`; show('menu'); if (menuCam.w === W) return; menuCam.w = W;
+function menu() { updateSlot(); clearCombatFX(); state = 'menu'; if (!P || P.hp <= 0 || !W || W.depth !== 1) { P = newPlayer(); if (!W || W.depth !== 1) { P.seed = 4242; build(1); } } $('hud').hidden = true; $('cont').hidden = !save; if (save) $('cont').textContent = `Floor ${save.depth} checkpoint`; show('menu'); if (menuCam.w === W) return; menuCam.w = W;
   const clear = (x, z, r) => { for (let i = 0; i < 12; i++) if (!ENV.way(x, z, x + Math.cos(i * .524) * r, z + Math.sin(i * .524) * r)) return false; for (const b of W.breakables) if (Math.hypot(b.x - x, b.z - z) < r) return false; return true; };
   let best = null; for (const o of W.rooms) for (let i = 0; i < 48; i++) { const x = o.cx * C + 1.5 + (i & 1 ? 1.5 : 0), z = o.cz * C + 1.5 + (i & 2 ? 1.5 : 0), a = i / 48 * 6.283; if (!W.open(x / C | 0, z / C | 0)) continue; let d = 0; while (d < 22 && los(W, x, z, x - Math.sin(a) * d, z - Math.cos(a) * d)) d += .5; const fx = x - Math.sin(a - .37) * 3.3, fz = z - Math.cos(a - .37) * 3.3; const sc = Math.min(d, 15) + o.h * 2 + (['hall', 'exit'].includes(o.type) ? 4 : 0) + (clear(fx, fz, 1.9) ? 14 : 0) + W.flames.filter(f => { const dx = f[0] - x, dz = f[2] - z, l = Math.hypot(dx, dz); return l < 14 && l > 3 && (dx * -Math.sin(a) + dz * -Math.cos(a)) / l > .75; }).length * 1.5; if (d > 7 && (!best || sc > best.sc)) best = { sc, x: x + Math.sin(a) * 1.2, z: z + Math.cos(a) * 1.2, a, fx, fz }; }
   menuCam.s = best; cull(W, best.x, best.z); for (const e of foes) e.mesh.visible = false; const f = { x: best.fx, z: best.fz }; collide(W, f, .8); const g = camp(f.x, W.fy(f.x, f.z), f.z); objs.add(g); const M = menuCam.m = { ...f, cast: [] };
