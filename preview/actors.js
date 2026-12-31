@@ -240,12 +240,21 @@ function poseHuman(e, dt) {
   // Small attention shifts between actions; never compete with authored combat/idle clips.
   const calm = (e.st === 'idle' || e.st === 'alert') ? (1 - m) * (1 - xw) : 0;
   const look = calm * Math.sin(T * .71) * Math.sin(T * .31), balance = calm * Math.sin(T * .83);
+  // Ease the gaze ahead of a turn and let the shoulders carry through it.
+  // Use angular velocity across the yaw wrap, independent of display rate.
+  const headingDelta=e.yaw-(e.lastFacing??e.yaw);
+  e.lastFacing=e.yaw;
+  const yawRate=Math.atan2(Math.sin(headingDelta),Math.cos(headingDelta))/Math.max(dt,.001);
+  const turn=e.bank=(e.bank||0)+(Math.max(-1,Math.min(1,yawRate*.27))-(e.bank||0))*(1-Math.exp(-dt*(K.heavy?5:9)));
+  const lean=turn*m*(1-xw)*(1-Math.min(1,Math.max(w,H,st)));
+  const heel=Math.pow(Math.max(0,Math.cos(g2*2)),4)*m*(1-xw);
+  const buckle=st*(K.heavy?1:.65);
   // body
-  const lunge = bow ? 0 : H * .16 - w * .07; b.hips.position.set(Math.sin(g2) * .022 * m + sp.px * .12 + balance * .012, RB.hips[2] - .035 - Math.cos(g2 * 2) * .014 * m - w * .05 - H * (slam ? .12 : .07) - Math.abs(sp.kn) * .16 - st * .06, .03 + lunge + sp.pz * .14);
+  const lunge = bow ? 0 : H * .16 - w * .07; b.hips.position.set(Math.sin(g2) * .022 * m + sp.px * .12 + balance * .012 + lean*.025, RB.hips[2] - .035 - heel*(K.heavy?.032:.014) - buckle*.07 - Math.cos(g2 * 2) * .014 * m - w * .05 - H * (slam ? .12 : .07) - Math.abs(sp.kn) * .16 - st * .06, .03 + lunge + sp.pz * .14);
   const tY = bow ? Math.max(w, H * .8) * .95 : slam ? 0 : w * -.62 + H * .75;
   const ho = e.ho ||= [0, 0, 0], he = 1 - Math.exp(-dt * 11); for (let i = 0; i < 3; i++) ho[i] += ((X?.hip ? X.hip[i] * xw : 0) - ho[i]) * he; b.hips.position.x += ho[0]; b.hips.position.y += ho[1]; b.hips.position.z += ho[2]; if (X?.feet) { e.fp = X.feet; e.fs = X.sit; } e.fw = (e.fw || 0) + ((X?.feet ? xw : 0) - (e.fw || 0)) * he; const fw = e.fw > .004 ? e.fw : 0;
-  set('hips', .05 + m * .07 * fz + H * .12, tY * .35 + Math.sin(g2) * .07 * m, Math.cos(g2) * .035 * m); set('spine', .05 + H * .2 - w * (slam ? .22 : .06) + sp.cx * .45, tY * .3 + sp.cy * .4, sp.cz * .4 - Math.cos(g2) * .03 * m); set('chest', .1 + br * .012 + H * .26 - w * (slam ? .22 : .05) + sp.cx * .6 + sp.kn * .3, tY * .5 - Math.sin(g2) * .1 * m + sp.cy * .7, sp.cz * .6 + (bow ? 0 : slam ? 0 : w * -.1 + H * .08));
-  set('neck', .02 - H * .15 + sp.hx * .35, -tY * .45 + sp.hy * .4, sp.hz * .4 + tw * .03); set('head', -.12 - H * .25 - m * .05 + (slam ? w * -.12 : 0) + sp.hx * .7, -tY * .55 + tw * .1 + sp.hy * .7 + look * .12, sp.hz * .7 + Math.sin(T * .6) * .06 + balance * .025, 1 - Math.exp(-dt * 10)); set('jaw', .06 + w * .3 + H * .42 + Math.max(0, Math.abs(sp.hx) - .05) * .8 + Math.max(0, Math.sin(T * 11)) * .025, 0, sp.hz * .15);
+  set('hips', .05 + m * .07 * fz + H * .12, tY * .35 + Math.sin(g2) * .07 * m, Math.cos(g2) * .035 * m); set('spine', .05 + H * .2 - w * (slam ? .22 : .06) + sp.cx * .45, tY * .3 + sp.cy * .4, sp.cz * .4 - lean*.13 - Math.cos(g2) * .03 * m); set('chest', .1 + br * .012 + buckle*.39 + heel*.038 + H * .26 - w * (slam ? .22 : .05) + sp.cx * .6 + sp.kn * .3, tY * .5 - lean*.14 - Math.sin(g2) * .1 * m + sp.cy * .7, sp.cz * .6 + (bow ? 0 : slam ? 0 : w * -.1 + H * .08));
+  set('neck', .02 - H * .15 + sp.hx * .35, -tY * .45 + sp.hy * .4, sp.hz * .4 + tw * .03); set('head', -.12 + buckle*.21 - H * .25 - m * .05 + (slam ? w * -.12 : 0) + sp.hx * .7, -tY * .55 + tw * .1 + sp.hy * .7 + look * .12 + lean*.28, sp.hz * .7 + Math.sin(T * .6) * .06 + balance * .025, 1 - Math.exp(-dt * 10)); set('jaw', .06 + w * .3 + H * .42 + Math.max(0, Math.abs(sp.hx) - .05) * .8 + Math.max(0, Math.sin(T * 11)) * .025, 0, sp.hz * .15);
   // arms. right hand: weapon
   if (K.cast) { const a = -.3 - w * .55 - H * .5, l = -1.2 - w * .35 + H * .45; set('cR', 0, 0, -w * .15); set('uR', a, 0, -.2 - w * .12); set('lR', a * 0 + l, 0, 0); set('hR', -1.42 - a - l + H * .12 - w * .15, 0, .05); set('cL', 0, 0, w * .15); set('uL', -.45 - w * 1.15 - H * .95, -.25 + w * .3, .18 + w * .5 - H * .2); set('lL', -.95 + w * .15 + H * .75, 0, 0); set('hL', -.25 - w * .5 - H * .5, 0, 0); }
   else if (bow) { const A = Math.max(w, hit, rec * .8), dr = w * (1 - hit); set('cL', 0, 0, A * .05); set('uL', -.3 - A * 1.25, 0, .16 + A * .55); set('lL', -.55 + A * .5, 0, 0); set('hL', 0, 0, 0); set('cR', 0, 0, -dr * .12); set('uR', -.35 - A * 1.1, A * .35, -.16 - dr * 1.0); set('lR', -.6 - dr * 1.65, 0, 0); set('hR', 0, 0, 0); }

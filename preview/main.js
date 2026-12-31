@@ -72,7 +72,7 @@ function clearCombatFX() { U.uContactCount.value=0; combatFX.clear(); trail?.cle
 function groundFX(x,z,r,kind='dust',life=.6) { if (!W.open(x / C | 0,z / C | 0)) return; const y=W.fy(x,z); if (Number.isFinite(y) && y>-2) combatFX.ground(new V3(x,y+.045,z),r,kind,life); }
 function build(depth) {
   clearCombatFX(); resetActorTorches(); arrive.t && clearTimeout(arrive.t); if (W) { W.blade?.removeFromParent(); scene.remove(W.group); sweepOld(); emptyOut(W); oldW = W; } foes.forEach(e => { scene.remove(e.mesh); e.loose?.forEach(d => d.b.removeFromParent()); e.mesh.skeleton.dispose(); }); bolts.forEach(b => objs.remove(b.m)); objs.clear(); if (gone && lash > 0) { lash = 0; arms.L.stage = 2; arms.L.show(); } gone = null; foes = []; bolts = []; items = []; chests = [];
-  phys?.free(); phys = null; decals?.clear(); waves?.clear(); W = generate(P.seed, depth); U.uToll.value.z = -100; for (const v of U.uFootWaves.value) v.z = -100; phys = new Props(W, bits ||= new Bits()); scene.add(bits.group); post.floor(W, N * 8); W.mats.beam.visible = !Q[S.q].shaft; W.moons = W.skies.slice(); W.bell = W.chests.find(c => c.bell); W.ledger = W.rooms.find(o => o.ledger)?.ledger; post.fx.uTC.value.set(...W.th.torch); activate(W); scene.add(W.group); flames.set([...W.flames, [0, -9, 0, .3]], W.th.torch); post.fx.uDens.value = W.th.dens; dust.mesh.material.uniforms.uE.value = depth % 3 === 0 ? 1 : 0; dust.mesh.material.uniforms.uMood.value=W.th.look||0;
+  phys?.free(); phys = null; decals?.clear(); waves?.clear(); W = generate(P.seed, depth); U.uMill.value.set(W.works?.x??-100,W.works?.z??-100,1,1); U.uToll.value.z = -100; for (const v of U.uFootWaves.value) v.z = -100; phys = new Props(W, bits ||= new Bits()); scene.add(bits.group); post.floor(W, N * 8); W.mats.beam.visible = !Q[S.q].shaft; W.moons = W.skies.slice(); W.bell = W.chests.find(c => c.bell); W.ledger = W.rooms.find(o => o.ledger)?.ledger; post.fx.uTC.value.set(...W.th.torch); activate(W); scene.add(W.group); flames.set([...W.flames, [0, -9, 0, .3]], W.th.torch); post.fx.uDens.value = W.th.dens; dust.mesh.material.uniforms.uE.value = depth % 3 === 0 ? 1 : 0; dust.mesh.material.uniforms.uMood.value=W.th.look||0;
   W.spawns.forEach((s, i) => { const e = makeEnemy(s.kind, i, depth); e.x = s.x; e.z = s.z; e.home = [s.x, s.z]; e.y = W.fy(s.x, s.z); e.safe = [s.x, s.z]; e.mesh.position.set(s.x, e.y, s.z); pose(e, 1); scene.add(e.mesh); foes.push(e); });
   W.chests.forEach(c => { const b = makeChest(); b.g.position.set(c.x, c.y || 0, c.z); b.g.rotation.y = c.ry; objs.add(b.g); chests.push({ ...c, ...b, open: 0, t: 0 }); });
   const s = W.start; P.x = s.cx * C + 1.5; P.z = s.cz * C + 1.5; collide(W, P, .5); let best = -1; for (let i = 0; i < 32; i++) { const a = i / 32 * 6.283; let d = 0; while (d < 25 && los(W, P.x, P.z, P.x - Math.sin(a) * d, P.z - Math.cos(a) * d)) d += .6; if (d > best) { best = d; P.yaw = a; } } P.pitch = 0; P.gy = P.vy = 0; P.safe = [P.x, P.z]; P.vx = P.vz = 0; P.key = false; P.depth = depth;
@@ -323,6 +323,16 @@ function loot(dt) { hold = null; let hd = 1.9; const look = (x, z, r) => { const
   if(W.works && !hold)for(const v of W.works.valves){
     if(!v.closed && look(v.x,v.z,2.35)<2.35)
       hold={t:'Close the '+(v.s<0?'west':'east')+' sluice',act:'reach',f:()=>turnSluice(v)};
+  }
+  const rack=W.works?.rack;
+  if(rack&&!hold&&look(rack.x,rack.z,2.25)<2.25){
+    hold={t:'Examine the shift tokens',act:'reach',f:()=>{
+      snd.play('chain',0,.48);
+      if(W.works.cleared)log('The seventh hook is dry. The dripping has stopped.');
+      else if(W.works.guardian)log('“When the pipes sing, draw him into the spray.”');
+      else log('Six brass tokens. A seventh hook drips river water.');
+      rack.read=true;
+    }};
   }
   const book = W.ledger;
   if (book && !hold && look(book.x,book.z,2.35)<2.35) {
