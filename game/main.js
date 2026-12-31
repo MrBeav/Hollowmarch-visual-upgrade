@@ -68,7 +68,7 @@ addEventListener('resize', resize);
 const newPlayer = () => ({ x: 0, z: 0, y: 1.66, gy: 0, vy: 0, vx: 0, vz: 0, yaw: 0, pitch: 0, hp: 100, max: 100, st: 100, stm: 100, mp: 60, mpm: 60, dmg: 20, wn: 'Grave-cold Longsword', arm: 0, lvl: 1, xp: 0, gold: 0, pots: 2, kills: 0, crit: .08, leech: 0, bolt: 32, speed: 1, thorns: 0, regen: 0, depth: 1, atMill: millStart, seed: bellPreview ? 2 : Math.random() * 1e6 | 0 });
 const TMP = ['x', 'z', 'vx', 'vz', 'gy', 'vy']; const keep = () => { if (arms) P.inj = { R: arms.R.dump(), L: arms.L.dump(), B: body.dump() }; save = JSON.parse(JSON.stringify(P)); delete save.anim; store.set('hm.run', save); $('cont').hidden = false; };
 const need = l => 40 + l * 32;
-const PERKS = [['Oxblood', 'Gain 25 maximum health and heal it now.', p => { p.max += 25; p.hp += 25; }], ['Whetted Edge', 'Your weapon deals 18% more damage.', p => p.dmg *= 1.18], ['Leech Iron', 'Each hit restores 2 health.', p => p.leech += 2], ['Kindled Veins', 'Firebolt deals 45% more damage.', p => p.bolt *= 1.45], ['Deep Lungs', 'Gain 30 maximum stamina.', p => p.stm += 30], ['Cruel Eye', 'Critical chance rises by 10%.', p => p.crit += .1], ['Warded Skin', 'Take 10% less damage.', p => p.arm = 1 - (1 - p.arm) * .9], ['Ember Well', 'Gain 25 mana, and it returns faster.', p => { p.mpm += 25; p.regen += 1.5; }], ['Fleet Foot', 'Move 9% faster.', p => p.speed *= 1.09], ['Bitter Plate', 'Attackers you block take 12 damage.', p => p.thorns += 12]];
+const PERKS = [['Oxblood', 'Gain 25 maximum health and heal it now.', p => { p.max += 25; p.hp += 25; }], ['Whetted Edge', 'Your weapon deals 18% more damage.', p => p.edgePerk = (p.edgePerk||1)*1.18], ['Leech Iron', 'Each hit restores 2 health.', p => p.leech += 2], ['Kindled Veins', 'Firebolt deals 45% more damage.', p => p.bolt *= 1.45], ['Deep Lungs', 'Gain 30 maximum stamina.', p => p.stm += 30], ['Cruel Eye', 'Critical chance rises by 10%.', p => p.crit += .1], ['Warded Skin', 'Take 10% less damage.', p => p.arm = 1 - (1 - p.arm) * .9], ['Ember Well', 'Gain 25 mana, and it returns faster.', p => { p.mpm += 25; p.regen += 1.5; }], ['Fleet Foot', 'Move 9% faster.', p => p.speed *= 1.09], ['Bitter Plate', 'Attackers you block take 12 damage.', p => p.thorns += 12]];
 // ---------------------------------------------------------------- level
 let oldW = null; const sweepOld = () => { if (oldW) dispose(oldW); oldW = null; };
 function clearCombatFX() { burning.clear(); U.uContactCount.value=0; combatFX.clear(); trail?.clear(); foeTrail?.clear(); }
@@ -267,14 +267,71 @@ let stale = false; async function travel(depth, prep, min = 2600, manual=false) 
 const enter = fresh => travel(fresh ? 1 : save?.depth || 1, () => setup(fresh));
 function play() { show(null); state = 'play'; lock(); $('hud').hidden = false; }
 function show(id) { for (const s of ['load', 'menu', 'pause', 'sets', 'perk', 'end']) $(s).hidden = s !== id; if (id === 'pause' && P) refreshEquipment(); }
+// Rune ranks belong to the run. Floor loot always keeps its unmodified roll.
+const designs=[
+  {id:'edge',name:'Honed edge',tone:'#ffd892',cost:[18,34,55],detail:'+3 damage per rank on every sword.'},
+  {id:'rime',name:'Rime',tone:'#86e0ec',cost:[32],detail:'Heavy hits slow non-boss enemies for 2.5 seconds.'},
+  {id:'vow',name:'Blood oath',tone:'#ff9b87',cost:[40],detail:'A successful riposte restores 8 health and 12 stamina.'}
+];
+const runeRank=id=>P.runes?.[id]||0;
+const bladePower=base=>base*(P.edgePerk||1)+3*runeRank('edge');
+function forgeView(message){
+  $('forgeGold').textContent=P.gold;
+  $('forgeHint').textContent=message||'Runes apply to every blade this run. Salvage spare swords with G or gamepad B.';
+  $('forgeChoices').replaceChildren(...designs.map(plan=>{
+    const rank=runeRank(plan.id),price=plan.cost[rank];
+    const button=document.createElement('button');
+    button.style.setProperty('--tone',plan.tone);
+    const title=document.createElement('b'),cost=document.createElement('em'),detail=document.createElement('span');
+    title.textContent=plan.name+(plan.cost.length>1?'  '+rank+'/'+plan.cost.length:'');
+    cost.textContent=price==null?'Forged':price+' gold';
+    detail.textContent=plan.detail;
+    button.append(title,cost,detail);
+    button.disabled=price==null||price>P.gold;
+    button.onclick=()=>{
+      if(state!=='pause'||$('forgePanel').hidden||rank!==runeRank(plan.id)||price==null||P.gold<price)return;
+      P.gold-=price;
+      (P.runes||={})[plan.id]=rank+1;
+      snd.play('parry',0,.65);
+      snd.tone(610,910,.28,.07,'sine',0,.11);
+      refreshEquipment();
+      $('saveNotice').textContent='Save again to keep these upgrades.';
+      forgeView(plan.name+' forged. '+Math.round(bladePower(P.dmg))+' melee damage.');
+    };
+    return button;
+  }));
+}
+function displayForge(open){
+  $('forgePanel').hidden=!open;
+  $('equipHeading').parentElement.hidden=open;
+  $('forgeToggle').textContent=open?'Equipment':'Runeforge';
+  $('forgeToggle').setAttribute('aria-expanded',String(open));
+  if(open)forgeView();
+}
+$('forgeToggle').onclick=()=>displayForge($('forgePanel').hidden);
+function salvage(){
+  const i=hold?.blade;
+  if(state!=='play'||!i||!items.includes(i)||hands.busy()||Math.hypot(P.x-i.x,P.z-i.z)>2)return;
+  const amount=salvageGold(i);
+  P.gold+=amount;
+  objs.remove(i.g);
+  items.splice(items.indexOf(i),1);
+  hold=null;
+  snd.play('gold');
+  sparks.burst(new V3(i.x,i.base+.45,i.z),18,1.65,[7,3.4,.65],.014,.45,4);
+  log('Salvaged '+i.n+' · +'+amount+' gold');
+  if(!P.forgeHint){P.forgeHint=true;msg('Spend gold in the Runeforge · Esc',2900);}
+}
+const salvageGold=i=>5+4*(i.r??0);
+
 function refreshEquipment() {
-  const values = { pauseWeapon: P.wn, pauseDamage: Math.round(P.dmg) + ' damage', pauseLevel: P.lvl, pauseGold: P.gold, pausePots: P.pots, pauseKey: P.key ? 'Held' : 'Not found', pauseHealth: Math.ceil(P.hp) + ' / ' + Math.round(P.max), pauseStamina: Math.ceil(P.st) + ' / ' + Math.round(P.stm), pauseMana: Math.ceil(P.mp) + ' / ' + Math.round(P.mpm), pauseArmour: Math.round(P.arm * 100) + '%', pauseCrit: Math.round(P.crit * 100) + '%' };
+  const values = { pauseWeapon: P.wn, pauseDamage: Math.round(bladePower(P.dmg)) + ' damage' + (P.runes ? ' · '+designs.filter(r=>runeRank(r.id)).map(r=>r.name).join(' / ') : ''), pauseLevel: P.lvl, pauseGold: P.gold, pausePots: P.pots, pauseKey: P.key ? 'Held' : 'Not found', pauseHealth: Math.ceil(P.hp) + ' / ' + Math.round(P.max), pauseStamina: Math.ceil(P.st) + ' / ' + Math.round(P.stm), pauseMana: Math.ceil(P.mp) + ' / ' + Math.round(P.mpm), pauseArmour: Math.round(P.arm * 100) + '%', pauseCrit: Math.round(P.crit * 100) + '%' };
   for (const [id, value] of Object.entries(values)) $(id).textContent = value;
 }
 let free = false; function lock() { const c = $('c'); try { const p = c.requestPointerLock?.({ unadjustedMovement: true }); p?.catch?.(() => { try { const r = c.requestPointerLock(); r?.catch?.(() => free = true); } catch { free = true; } }); if (!c.requestPointerLock) free = true; } catch { free = true; } }
 document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) free = false; else if (state === 'play' && !free) pause(); });
 document.addEventListener('pointerlockerror', () => { free = true; });
-function pause() { if (state !== 'play') return; $('saveNotice').textContent='Saving replaces the previous manual save on this browser.'; state = 'pause'; show('pause'); K.clear(); mouse = [0, 0]; if (document.pointerLockElement) document.exitPointerLock(); }
+function pause() { if (state !== 'play') return; displayForge(false); $('saveNotice').textContent='Saving replaces the previous manual save on this browser.'; state = 'pause'; show('pause'); K.clear(); mouse = [0, 0]; if (document.pointerLockElement) document.exitPointerLock(); }
 // ---------------------------------------------------------------- input
 const K = new Set(); let mouse = [0, 0], sx = 0, sy = 0;
 addEventListener('keydown', e => { if (state === 'play') { if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'KeyF'].includes(e.code)) e.preventDefault(); if (e.repeat) return; K.add(e.code); act(e.code); } else if (e.code === 'Escape' && state === 'pause' && !$('pause').hidden) resume(); });
@@ -282,8 +339,8 @@ addEventListener('keyup', e => K.delete(e.code)); addEventListener('blur', () =>
 addEventListener('mousemove', e => { if (state !== 'play') return; if (document.pointerLockElement || free) { const k = .0021 * S.sens; const mx = clamp(e.movementX, -250, 250), my = clamp(e.movementY, -250, 250); P.yaw -= mx * k; P.pitch = clamp(P.pitch - my * k, -1.45, 1.45); sx += mx; sy += my; } });
 addEventListener('mousedown', e => { if (state !== 'play') return; if (!document.pointerLockElement && !free) lock(); mouse[e.button === 2 ? 1 : 0] = 1; if (e.button === 0) P.anim && (anim().hv = 0); if (e.button === 2) { anim().bt = 0; } });
 addEventListener('mouseup', e => { mouse[e.button === 2 ? 1 : 0] = 0; if (state === 'play' && e.button === 0) release(); }); addEventListener('contextmenu', e => e.preventDefault());
-function act(c) { if (c === 'KeyR') undertow(); if (c === 'KeyQ') drink(); if (c === 'KeyF') bolt(); if (c === 'KeyV' && !hands.busy() && anim().st === 'idle') hands.start('turnover'); if (c === 'KeyE') interact(); if (c === 'Space') dash(); if (c === 'Escape' || c === 'KeyP') pause(); }
-let gp = {}; function pad(dt) { const g = navigator.getGamepads?.()[0]; if (!g) return [0, 0]; const b = i => g.buttons[i]?.pressed, ed = (i, f) => { if (b(i) && !gp[i]) f(); gp[i] = b(i); }, z = v => Math.abs(v) < .16 ? 0 : v; if (state === 'play') { P.yaw -= z(g.axes[2]) * dt * 2.9 * S.sens; P.pitch = clamp(P.pitch - z(g.axes[3]) * dt * 2.1 * S.sens, -1.45, 1.45); ed(0, dash); ed(2, interact); ed(3, drink); ed(5, bolt); ed(4, undertow); ed(9, pause); const was = gp.rt; gp.rt = b(7); if (gp.rt && !was) { mouse[0] = 1; anim().hv = 0; } if (!gp.rt && was) { mouse[0] = 0; release(); } const wl = gp.lt; gp.lt = b(6); if (gp.lt && !wl) { mouse[1] = 1; anim().bt = 0; } if (!gp.lt && wl) mouse[1] = 0; } return [z(g.axes[0]), z(g.axes[1])]; }
+function act(c) { if(c==='KeyG')salvage(); if (c === 'KeyR') undertow(); if (c === 'KeyQ') drink(); if (c === 'KeyF') bolt(); if (c === 'KeyV' && !hands.busy() && anim().st === 'idle') hands.start('turnover'); if (c === 'KeyE') interact(); if (c === 'Space') dash(); if (c === 'Escape' || c === 'KeyP') pause(); }
+let gp = {}; function pad(dt) { const g = navigator.getGamepads?.()[0]; if (!g) return [0, 0]; const b = i => g.buttons[i]?.pressed, ed = (i, f) => { if (b(i) && !gp[i]) f(); gp[i] = b(i); }, z = v => Math.abs(v) < .16 ? 0 : v; if (state === 'play') { P.yaw -= z(g.axes[2]) * dt * 2.9 * S.sens; P.pitch = clamp(P.pitch - z(g.axes[3]) * dt * 2.1 * S.sens, -1.45, 1.45); ed(0, dash); ed(1, salvage); ed(2, interact); ed(3, drink); ed(5, bolt); ed(4, undertow); ed(9, pause); const was = gp.rt; gp.rt = b(7); if (gp.rt && !was) { mouse[0] = 1; anim().hv = 0; } if (!gp.rt && was) { mouse[0] = 0; release(); } const wl = gp.lt; gp.lt = b(6); if (gp.lt && !wl) { mouse[1] = 1; anim().bt = 0; } if (!gp.lt && wl) mouse[1] = 0; } return [z(g.axes[0]), z(g.axes[1])]; }
 // ---------------------------------------------------------------- actions
 function release() { const a = anim(); if (a.st !== 'idle' && !(a.st === 'swing' && a.t > .26)) { a.q = 1; return; } swing(a.hv > .38); }
 function swing(heavy) { const a = anim(), cost = heavy ? 30 : 13; if (P.st < 4) return; hands.cancel(); if (hands.a?.S === 'R') return; commitAttack(a,heavy); P.st = Math.max(0, P.st - cost); a.regen = .55; a.combo = heavy ? 3 : a.st === 'swing' ? (a.combo + 1) % 3 : 0; a.st = 'swing'; a.t = 0; a.done = false; a.heavy = heavy; a.q = 0; a.hv = 0; snd.play(heavy ? 'heavy' : 'swing'); }
@@ -435,7 +492,7 @@ const pan = (x, z) => { const dx = x - P.x, dz = z - P.z, d = Math.hypot(dx, dz)
 function interact() { if (state !== 'play' || !hold || hands.busy()) return; const h = hold; if (!h.act) return h.f(); if (anim().st === 'swing') return; hands.start(h.act, () => { if (state === 'play') h.f(); }); if (h.act === 'turn') snd.play('key', 0, .5); }
 function strike() { // sword arc: enemies, then breakables, then bare stone
   const a = anim(), reach = a.heavy ? 2.75 : 2.45, d = dir(), fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw); let any = false; const wide = a.thrust ? .90 : a.heavy ? .55 : .62;
-  for (const e of foes) { if (!e.alive) continue; const dx = e.x - P.x, dz = e.z - P.z, l = Math.hypot(dx, dz); if (l > reach + e.K.r || (dx * fx + dz * fz) / l < wide || Math.abs(e.y - P.gy) > 1.7 || !aimedAt(a,e) || !los(W,P.x,P.z,e.x,e.z)) continue; any = true; let m = P.dmg * (a.heavy ? 2.1 : a.combo === 2 ? 1.35 : 1) * (.9 + Math.random() * .2), c = Math.random() < P.crit; if(a.thrust) m *= 2.25; else if (e.st === 'stagger') m *= 1.4; if (c) m *= 1.9; const facing=-(dx*Math.sin(e.yaw)+dz*Math.cos(e.yaw))/(l||1);
+  for (const e of foes) { if (!e.alive) continue; const dx = e.x - P.x, dz = e.z - P.z, l = Math.hypot(dx, dz); if (l > reach + e.K.r || (dx * fx + dz * fz) / l < wide || Math.abs(e.y - P.gy) > 1.7 || !aimedAt(a,e) || !los(W,P.x,P.z,e.x,e.z)) continue; any = true; let m = bladePower(P.dmg) * (a.heavy ? 2.1 : a.combo === 2 ? 1.35 : 1) * (.9 + Math.random() * .2), c = Math.random() < P.crit; if(a.thrust) m *= 2.25; else if (e.st === 'stagger') m *= 1.4; if (c) m *= 1.9; const facing=-(dx*Math.sin(e.yaw)+dz*Math.cos(e.yaw))/(l||1);
     const covered=e.shield&&!e.lost?.has('uL')&&e.st==='chase'&&e.brace>.58&&facing>.45&&!a.thrust;
     const broken=covered&&(a.heavy||e.rimTime>0);
     if(covered){
@@ -466,6 +523,18 @@ function strike() { // sword arc: enemies, then breakables, then bare stone
       if(a.thrust){combatFX.impact(point,{x:-fx,z:-fz},'parry',1.15);snd.noise(4800,710,.18,.09,1.3,'bandpass',0,.025);}
     }
     damage(e, m, { x: fx, z: fz }, c, a.heavy ? 1.6 : .8, zone, a.combo === 0 ? -1 : a.combo === 1 ? 1 : 0);
+    if(a.heavy&&runeRank('rime')&&e.alive&&e.kind!=='boss'&&!e.lockkeeper){
+      e.slow=Math.max(e.slow||0,2.5);
+      combatFX.pulse(new V3(e.x,e.y+.42,e.z),'frost',.87,.44);
+      snd.noise(4300,760,.26,.085,1.2,'bandpass',pan(e.x,e.z)[0]);
+    }
+    if(a.thrust&&runeRank('vow')){
+      sparks.burst(new V3(e.x-fx*.45,e.y+1.25,e.z-fz*.45),18,1.9,[10,.45,.18],.012,.36,-1);
+      P.hp=Math.min(P.max,P.hp+8);
+      P.st=Math.min(P.stm,P.st+12);
+      snd.tone(210,620,.32,.09);
+      log('Blood oath · Health and stamina restored');
+    }
     if(broken&&e.alive){
       e.st='stagger';e.t=0;e.sg=1.16;
       parry(a,e,true);
@@ -622,7 +691,11 @@ let ht; function halo(c) { if (!ht) { const q = document.createElement('canvas')
 function spill(c) { const s = Math.sin(c.ry), k = Math.cos(c.ry), h = c.y || 0, from = { x: c.x + s * .05, z: c.z + k * .05, y: h + .5 }, to = (f, r) => [c.x + s * f + k * r, c.z + k * f - s * r]; sparks.burst(new V3(c.x, h + .6, c.z), 46, 1.7, [5, 3, .8], .012, 1.4, 1); drop('weapon', c.x, c.z, { rise: 1, ry: c.ry, h, rich: c.rich }); if (c.rich) { drop('potion', ...to(1.2, .7), from); drop('mana', ...to(1.0, -.9), from); for (let i = 0; i < 3; i++) drop('gold', ...to(1.4, -.5 + i * .5), from); }
   for (const [f, r] of [[1.05, .62], [1.3, .1], [.95, -.75]]) { const it = drop('gold', ...to(f, r), from); it.n = Math.max(2, Math.round(it.n / 3)); } drop('potion', ...to(1.15, -.35), from); }
 function loot(dt) { hold = null; let hd = 1.9; const look = (x, z, r) => { const dx = x - P.x, dz = z - P.z, l = Math.hypot(dx, dz); if (Math.abs(W.fy(x, z) - P.gy) > 1.4) return 99; return l < r && (l < .7 || (dx * -Math.sin(P.yaw) + dz * -Math.cos(P.yaw)) / l > .35) ? l : 99; };
-  items = items.filter(i => { i.t += dt; if (i.pop) { const p = i.pop; p.t = Math.min(1, p.t + dt / p.d); const t = p.t; i.g.position.set(lerp(p.x, p.x1, t), lerp(p.y, i.base, t) + 4 * p.h * t * (1 - t), lerp(p.z, p.z1, t)); i.g.rotation.y += dt * 7; if (t < 1) return true; i.pop = null; i.t = 0; snd.play(i.k === 'gold' ? 'gold' : 'block', pan(i.x, i.z)[0], .18); if (i.k === 'gold') sparks.burst(i.g.position, 5, .8, [5, 3, .8], .008, .4, 6); } if (i.rise < 1) { i.rise = Math.min(1, i.rise + dt / 1.5); riseTo(i); i.g.position.set(i.x, i.base, i.z); i.g.rotation.y = i.ry; i.t = 0; if (Math.random() < dt * 40) sparks.add(i.x + (Math.random() - .5) * .5, i.base + .16 + Math.random() * .5, i.z + (Math.random() - .5) * .4, 0, .5 + Math.random() * .5, 0, 5, 3, .8, .008, 1, -.6); return true; } const dx = P.x - i.x, dz = P.z - i.z, l = Math.hypot(dx, dz); if (i.k !== 'weapon') { if (l < 1.9 && i.t > .3 && !(i.k === 'potion' && P.pots >= 9)) { i.x += dx * dt * 5; i.z += dz * dt * 5; } if (l < .65 && Math.abs(i.base - P.gy) < 1.3 && i.t > .3 && !(i.k === 'potion' && P.pots >= 9)) { if (i.k === 'gold') { P.gold += i.n; log(`${i.n} gold`); snd.play('gold'); } else if (i.k === 'potion') { P.pots++; log('Healing potion'); snd.play('gold'); } else if (i.k === 'mana') { P.mp = Math.min(P.mpm, P.mp + 35); log('Mana restored'); snd.play('drink'); } else { P.key = true; snd.play('key'); msg('You hold the key', 2600); goal(); } objs.remove(i.g); return false; } } else { const q = look(i.x, i.z, 2); if (q < hd) { hd = q; const df = Math.round(i.dmg - P.dmg); hold = { t: `Take ${i.n}\n${Math.round(i.dmg)} damage (${df >= 0 ? '+' : '−'}${Math.abs(df)})`, f: () => { const o = { d: P.dmg, n: P.wn }; P.dmg = i.dmg; P.wn = i.n; anim().eq = .5; snd.play('parry'); log(`Wielding ${i.n}`); i.dmg = o.d; i.n = o.n; i.t = 0; const w = sword(i.n); w.rotation.z = Math.PI; w.position.y = .95; i.g.remove(i.w); i.g.add(i.w = w); } }; } } i.g.position.set(i.x, i.base + (i.k === 'gold' ? 0 : Math.sin(i.t * 2) * .04), i.z); const ry = i.g.rotation.y = (i.ry || 0) + i.t * 1.1; if (i.hal) { const q = -.42 / (l || 1), ax = dx * q, az = dz * q, c = Math.cos(ry), s = Math.sin(ry); i.hal.position.x = ax * c - az * s; i.hal.position.z = ax * s + az * c; } return true; }); // the glow stays behind the blade
+  items = items.filter(i => { i.t += dt; if (i.pop) { const p = i.pop; p.t = Math.min(1, p.t + dt / p.d); const t = p.t; i.g.position.set(lerp(p.x, p.x1, t), lerp(p.y, i.base, t) + 4 * p.h * t * (1 - t), lerp(p.z, p.z1, t)); i.g.rotation.y += dt * 7; if (t < 1) return true; i.pop = null; i.t = 0; snd.play(i.k === 'gold' ? 'gold' : 'block', pan(i.x, i.z)[0], .18); if (i.k === 'gold') sparks.burst(i.g.position, 5, .8, [5, 3, .8], .008, .4, 6); } if (i.rise < 1) { i.rise = Math.min(1, i.rise + dt / 1.5); riseTo(i); i.g.position.set(i.x, i.base, i.z); i.g.rotation.y = i.ry; i.t = 0; if (Math.random() < dt * 40) sparks.add(i.x + (Math.random() - .5) * .5, i.base + .16 + Math.random() * .5, i.z + (Math.random() - .5) * .4, 0, .5 + Math.random() * .5, 0, 5, 3, .8, .008, 1, -.6); return true; } const dx = P.x - i.x, dz = P.z - i.z, l = Math.hypot(dx, dz); if (i.k !== 'weapon') { if (l < 1.9 && i.t > .3 && !(i.k === 'potion' && P.pots >= 9)) { i.x += dx * dt * 5; i.z += dz * dt * 5; } if (l < .65 && Math.abs(i.base - P.gy) < 1.3 && i.t > .3 && !(i.k === 'potion' && P.pots >= 9)) { if (i.k === 'gold') { P.gold += i.n; log(`${i.n} gold`); snd.play('gold'); } else if (i.k === 'potion') { P.pots++; log('Healing potion'); snd.play('gold'); } else if (i.k === 'mana') { P.mp = Math.min(P.mpm, P.mp + 35); log('Mana restored'); snd.play('drink'); } else { P.key = true; snd.play('key'); msg('You hold the key', 2600); goal(); } objs.remove(i.g); return false; } } else { const q = look(i.x, i.z, 2); if (q < hd) { hd = q; const value=Math.round(bladePower(i.dmg)),df=value-Math.round(bladePower(P.dmg)); hold = { blade:i, t: `Take ${i.n}\n${value} damage (${df >= 0 ? '+' : '−'}${Math.abs(df)})\nG / B   Salvage for ${salvageGold(i)} gold`, f: () => { if(!items.includes(i))return;
+      const o = { d: P.dmg, n: P.wn, r: P.weaponRank??Math.max(0,W1.findIndex(name=>P.wn.startsWith(name))) };
+      P.dmg = i.dmg; P.wn = i.n;P.weaponRank=i.r;hold=null; anim().eq = .5; snd.play('parry'); log(`Wielding ${i.n}`); i.dmg = o.d; i.n = o.n;i.r=o.r;
+      if(i.hal)i.hal.material.color.setRGB(...RC[i.r]);
+      i.t = 0; const w = sword(i.n); w.rotation.z = Math.PI; w.position.y = .95; i.g.remove(i.w); i.g.add(i.w = w); } }; } } i.g.position.set(i.x, i.base + (i.k === 'gold' ? 0 : Math.sin(i.t * 2) * .04), i.z); const ry = i.g.rotation.y = (i.ry || 0) + i.t * 1.1; if (i.hal) { const q = -.42 / (l || 1), ax = dx * q, az = dz * q, c = Math.cos(ry), s = Math.sin(ry); i.hal.position.x = ax * c - az * s; i.hal.position.z = ax * s + az * c; } return true; }); // the glow stays behind the blade
   for (const c of chests) { if (c.open) { if (c.t < 3) moveChest(c, dt); if (!c.out && c.t > .75) { c.out = 1; spill(c); } continue; } const q = look(c.x, c.z, 2); if (q < hd) { hd = q; hold = { t: c.bell ? 'Open reliquary · Ring the drowned bell' : 'Open chest', act: 'reach', f: () => {
     if (c.open) return;
     c.open = 1;
@@ -716,7 +789,7 @@ const pv = new V3(); function num(e, m, c) { pv.set(e.x, e.y + (e.kind === 'boss
 let fe, ft = 0; function foeBar(e) { fe = e; ft = 4; }
 const bars = [...document.querySelectorAll('#bars .bar b')], hpT = document.querySelector('#bars .hp span'), foeB = document.querySelector('#foe b'), last = {}; const put = (k, v, f) => { if (last[k] !== v) { last[k] = v; f(v); } };
 function hud(dt) { duelHUD(anim()); [[P.hp, P.max], [P.st, P.stm], [P.mp, P.mpm]].forEach(([a, b], i) => put('b' + i, clamp(a / b, 0, 1).toFixed(3), v => bars[i].style.transform = `scaleX(${v})`)); put('hp', `${Math.ceil(P.hp)} / ${Math.round(P.max)}`, v => hpT.textContent = v); put('staminaValue', `${Math.ceil(P.st)} / ${Math.round(P.stm)}`, v => $('staminaValue').textContent = v); put('manaValue', `${Math.ceil(P.mp)} / ${Math.round(P.mpm)}`, v => $('manaValue').textContent = v);
-  put('level', P.lvl, v => $('levelText').textContent = 'Level ' + v); put('gold', P.gold, v => $('goldText').textContent = v + ' gold'); put('xp', clamp(P.xp / need(P.lvl), 0, 1).toFixed(3), v => $('xpFill').style.transform = `scaleX(${v})`); put('weapon', P.wn, v => $('weaponText').textContent = v); put('damage', Math.round(P.dmg), v => $('damageText').textContent = v + ' damage'); put('ky', !!P.key, v => $('haskey').hidden = !v); put('po', P.pots, v => { $('pots').textContent = v + ' left'; $('pots').parentNode.classList.toggle('depleted', v <= 0); }); put('bo', P.mp < 20 ? 'No mana' : P.anim?.cd > 0 ? 'Cooling' : 'Ready', v => { $('bolt').textContent = v; $('bolt').parentNode.classList.toggle('depleted', v !== 'Ready'); });
+  put('level', P.lvl, v => $('levelText').textContent = 'Level ' + v); put('gold', P.gold, v => $('goldText').textContent = v + ' gold'); put('xp', clamp(P.xp / need(P.lvl), 0, 1).toFixed(3), v => $('xpFill').style.transform = `scaleX(${v})`); put('weapon', P.wn, v => $('weaponText').textContent = v); put('damage', Math.round(bladePower(P.dmg)), v => $('damageText').textContent = v + ' damage'); put('ky', !!P.key, v => $('haskey').hidden = !v); put('po', P.pots, v => { $('pots').textContent = v + ' left'; $('pots').parentNode.classList.toggle('depleted', v <= 0); }); put('bo', P.anim?.cd > 0 ? 'Cooling' : P.anim?.cinder>0 ? 'Free' : P.mp < 20 ? 'No mana' : 'Ready', v => { $('bolt').textContent = v; $('bolt').parentNode.classList.toggle('depleted', v !== 'Ready' && v !== 'Free'); });
   ft -= dt; put('fo', ft > 0 && fe ? fe.K.name : '', v => { $('foe').hidden = !v; $('foe').children[0].textContent = v; }); put('boss', !!(ft > 0 && (fe?.kind === 'boss' || fe?.lockkeeper)), v => $('foe').classList.toggle('boss', v)); if (fe) put('fh', clamp(fe.hp / fe.max, 0, 1).toFixed(3), v => foeB.style.transform = `scaleX(${v})`); put('ask', hold?.t || '', v => { const a = $('ask'); a.replaceChildren(); if (v) { const k = document.createElement('kbd'); k.textContent = 'E'; a.append(k, ' ' + v); } }); }
 const mc = document.createElement('canvas'); mc.width = mc.height = N * 8; const mx = mc.getContext('2d'), mm = $('map').getContext('2d');
 // Draw a short path along walkable cells, leaving the rest of the map hidden.
@@ -798,7 +871,14 @@ swordMotion(a,p,r,ez,m); p[2] += .13 * dnn; p[1] += .02 * dnn; og = hands.place(
   vm.w.rotation.y = grip(AR, R) - .62 * (1 - B * .5) * (1 - (a.st === 'swing' ? ez(0, .2, a.t / (a.heavy ? .62 : .43)) * (1 - ez(.6, 1, a.t / (a.heavy ? .62 : .43))) : 0)); grip(AL, L); const gripR=a.st==='swing'?.8+.37*swingFeel*feel.weight:Math.sin(T*1.4)*.15+B*.6+rebound*.12,gripL=Math.sin(T*1.4+1)*.15+(state==='play'?B*.16+cc*.25:0);
   AR.pose(og || gripR,calm?Math.sin(T*2.1)*.22:0); AL.pose(ol || gripL,calm?Math.sin(T*1.76+1)*.17:0); AR.step(dt); AL.step(dt);
   if (AL.stage === 2) { const f = pv.copy(AL.wrist).sub(AL.elbow).normalize(), up = new V3(-.75, 1, 0); up.addScaledVector(f, -up.dot(f)).normalize(); L.position.copy(AL.wrist).addScaledVector(up, .043).addScaledVector(f, .02); f.addScaledVector(up, .12).normalize(); up.addScaledVector(f, -up.dot(f)).normalize().negate(); L.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X.crossVectors(f, up), f, up)); } const bare = hands.hidden('L'); L.torch.visible = AL.stage !== 1 && !bare; L.strap.visible = AL.stage === 2 && !bare; a.dim = lerp(a.dim || 0, bare ? 1 : 0, 1 - Math.exp(-dt * 9));
-  cam.updateMatrixWorld(true); if (state !== 'tale') for (const k of 'RL') { const A = arms[k]; body.sleeve(k, A.group.localToWorld(A.S2.clone()), A.group.localToWorld(A.elbow.clone())); } if (a.st === 'swing' && a.t > .05 && a.t < (a.heavy ? .34 : .24)) { const q = vm.w.userData; trail.add(vm.w.localToWorld(new V3(q.shape===1?-.006:0,q.tip*.30,0)),vm.w.localToWorld(new V3(q.shape===1?-.035:0,q.tip,0)),0,a.heavy?1.20:1); } dropped(dt); const down = AL.stage === 1 && gone, tp = (down ? gone.g : L).localToWorld(new V3(0, .37, 0)), i = W.flames.length; if (bare && !down) tp.copy(pv.set(-.6, -1.1, -.2).applyMatrix4(cam.matrixWorld)); flames.a.setXYZW(i,tp.x,tp.y,tp.z,.22*(1+cc*.18)); flames.a.needsUpdate=true;
+  cam.updateMatrixWorld(true);
+  if(state==='play'&&vm.w&&runeRank('rime')&&a.hv>.38&&T>=(a.rimeTick||0)){
+    a.rimeTick=T+.042;
+    const q=vm.w.userData,k=.36+Math.random()*.58;
+    const point=vm.w.localToWorld(new V3(q.shape===1?-.035*k*k:0,q.tip*k,0));
+    sparks.add(point.x,point.y,point.z,Math.random()*.13-.065,.12,Math.random()*.13-.065,.85,3.5,5,.003,.21,.08);
+  }
+  if (state !== 'tale') for (const k of 'RL') { const A = arms[k]; body.sleeve(k, A.group.localToWorld(A.S2.clone()), A.group.localToWorld(A.elbow.clone())); } if (a.st === 'swing' && a.t > .05 && a.t < (a.heavy ? .34 : .24)) { const q = vm.w.userData; trail.add(vm.w.localToWorld(new V3(q.shape===1?-.006:0,q.tip*.30,0)),vm.w.localToWorld(new V3(q.shape===1?-.035:0,q.tip,0)),0,a.heavy?1.20:1); } dropped(dt); const down = AL.stage === 1 && gone, tp = (down ? gone.g : L).localToWorld(new V3(0, .37, 0)), i = W.flames.length; if (bare && !down) tp.copy(pv.set(-.6, -1.1, -.2).applyMatrix4(cam.matrixWorld)); flames.a.setXYZW(i,tp.x,tp.y,tp.z,.22*(1+cc*.18)); flames.a.needsUpdate=true;
   flames.handPos.value.copy(tp); const airflow=state==='play'&&!down&&!bare?1:0;
   flames.handWind.value.set(clamp(-P.vx*.008,-.065,.065)*airflow,0,clamp(-P.vz*.008,-.065,.065)*airflow);
   const fl=.9+.1*Math.sin(T*23)*Math.sin(T*9.1)+.07*Math.sin(T*5.3);
