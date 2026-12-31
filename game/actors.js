@@ -89,6 +89,43 @@ function revenant(v, FOE = HIGH) {
   o.push({ b: 'hips', m: 'leather', g: FOE.belt.g.clone() }, { b: 'hips', m: 'gold', g: FOE.buckle.g.clone() });
   if (v.armor) { for (const k in FOE) if (k.startsWith('a_') && k !== 'a_head') o.push({ b: k.slice(2), m: v.plate || 'iron', g: FOE[k].g.clone() }); } else if (v.rags) o.push({ b: 'uR', m: 'iron', g: FOE.a_uR.g.clone() }, { b: 'lL', m: 'iron', g: FOE.a_lL.g.clone() });
   if (v.helm || v.horns) o.push({ b: 'head', m: v.plate || 'iron', g: FOE.a_head.g.clone() });
+  // Follow the scan's brow, temple and cheek contours. A sprung nasal guard
+  // stops above the moving jaw so it never binds the open-mouth animation.
+  if(v.helm||v.horns){
+    const trim=v.tide||v.horns||v.plate==='black'?'gold':'rust';
+    const fitting=(m,g)=>o.push({b:'head',m,g});
+    for(const d of [-1,1]){
+      const line=[[.004,1.629,.105],[.039,1.644,.095],[.079,1.641,.065],[.096,1.629,.012],[.09,1.614,-.049]];
+      const curve=new THREE.CatmullRomCurve3(line.map(([x,y,z])=>new V3(x*d,y,z)));
+      fitting(v.plate||'iron',new THREE.TubeGeometry(curve,18,.012,8));
+      fitting(trim,new THREE.TubeGeometry(curve,18,.004,6).translate(0,.011,0));
+      for(let j=1;j<5;j++){
+        const p=curve.getPoint(j/5);
+        fitting(trim,at(new THREE.SphereGeometry(.0056,8,6),p.x+d*.008,p.y,p.z+.008));
+      }
+      if(!v.tide){
+        fitting(v.plate||'iron',at(bev(.028,.108,.016,.004),d*.077,1.573,.054,0,d*.75,-d*.26));
+        fitting(trim,at(new THREE.SphereGeometry(.006,8,6),d*.071,1.553,.071));
+      }
+    }
+    fitting(trim,at(new THREE.OctahedronGeometry(.019,1),0,1.615,.104,0,0,0,new V3(.61,2.22,.51)));
+  }
+  if(v.armor){
+    // Riveted gorget and articulated scales across the breastplate.
+    for(const d of [-1,1]){
+      const points=[[0,1.394,.173],[.085,1.426,.159],[.156,1.467,.125],[.182,1.504,.057]];
+      const curve=new THREE.CatmullRomCurve3(points.map(([x,y,z])=>new V3(d*x,y,z)));
+      o.push({b:'chest',m:v.plate||'iron',g:new THREE.TubeGeometry(curve,20,.024,10)});
+      for(let j=0;j<7;j++){
+        const p=curve.getPoint((j+.5)/7);
+        o.push({b:'chest',m:'gold',g:at(new THREE.SphereGeometry(.008,9,6),p.x+d*.007,p.y,p.z+.022)});
+      }
+      for(let j=0;j<4;j++){
+        const g=bev(.068,.09,.02,.006);
+        o.push({b:'chest',m:v.plate||'iron',g:at(g,d*(.043+.042*j),1.369+.026*j,.137-.013*j,0,d*j*.23,-d*.36)});
+      }
+    }
+  }
   if (v.tide) {
     // The iron wheel is strapped to the back plate. Its halo and crown remain
     // skinned to different joints when the wearer turns his head or falls.

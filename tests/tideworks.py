@@ -50,15 +50,24 @@ def verify(pg):
       G.anim().inv=0;
       step(1);
       const hurt=p.hp<hp;
+      const [west,east]=w.urns;
+      Object.assign(p,{x:west.x+1.5,z:west.z,yaw:Math.PI/2,pitch:-.5,gy:0});
+      Object.assign(e,{x:west.x+3,z:west.z,y:0,slow:0});
+      G.strike();
+      const frost=!west.alive&&east.alive&&e.slow===5;
       G.damage(e,999,{x:1,z:0},false);
       G.act('KeyR');
       step(1);
+      Object.assign(p,{x:east.x-2.8,z:east.z+.28,yaw:-Math.PI/2,pitch:-.38,gy:0,vx:0,vz:0});
+      step(5);
+      G.bolt();
+      step(34);
       const lighting=flows[0][0]<1&&flows[0][1]===1&&flows[1][1]<1&&G.U.uMill.value.w===0;
-      return [r.read,lighting,Number.isFinite(e.bank),prompts.every(t=>t.includes('sluice')),
+      return [frost,!east.alive,r.read,lighting,Number.isFinite(e.bank),prompts.every(t=>t.includes('sluice')),
         w.valves.every(v=>v.closed && v.progress===1 && !v.fall.visible),
         fired,primed,stagger,single,hurt,!vent.active,w.cleared,p.undertow,p.tideCd>13,p.gold>=35];
     }""")
     assert all(result), result
-    print("Sluices, guardian attacks and eruption stagger, reward and cooldown passed")
+    print("Frost urn blade and firebolt, sluices, guardian attacks and eruption stagger, reward and cooldown passed")
 
 run(verify, 480, 270, 0, 256)

@@ -186,6 +186,68 @@ export function tideworks({add,at,bev,proto,pr,solid,mats,group,light,flames},x,
   for(const r of [1.86,2.04,2.11])put('seal',new T.TorusGeometry(r,.022,6,72),0,.005,0,pi/2);
   for(let i=0;i<24;i++)put('sigil',bev(.055,.02,i%3?.1:.42,.006).translate(0,.01,1.94).rotateY(i*pi/12));
   add(pack(),x,0,z);
+  // A pointed arch carries the old hoist over the north crossing.
+  for(const s of [-1,1]){
+    const px=2.49*s;
+    for(let i=0;i<10;i++){
+      beam(i%3?'wall':'trim',.65,.58,.78,px,i*.6-.56,-3.86);
+    }
+    for(const h of [.13,.38,4.73,5.02])beam('trim',.96,.21,1.09,px,h,-3.86);
+    for(const dx of [-.22,0,.22]){
+      put('drum',new T.CylinderGeometry(.115,.132,4.18,14),px+dx,2.58,-3.45);
+      for(const h of [.57,4.54])put('bronze',new T.CylinderGeometry(.147,.147,.12,16),px+dx,h,-3.45);
+    }
+    solid(x+px,z-3.86,.55,1);
+    // Two circular arcs meet at the apex. Each block follows the local tangent.
+    for(let i=0;i<13;i++){
+      const a=(i+.5)*Math.PI/39;
+      const ax=s*(4.98*Math.cos(a)-2.49),ay=5.09+4.98*Math.sin(a);
+      beam(i%4?'wall':'trim',.71,.393,.88,ax,ay,-3.86,0,0,s*a);
+      for(const edge of [-.31,.31])
+        beam('trim',.12,.39+edge*.08,.16,ax+edge*s*Math.cos(a),ay+edge*Math.sin(a),-3.39,0,0,s*a);
+    }
+    beam('wood',2.72,.24,.26,s*1.18,6.49,-3.14);
+    beam('wood',.21,2.03,.22,s*1.87,5.92,-3.14,0,0,s*.7);
+    for(const h of [5.44,6.48])put('sigil',new T.SphereGeometry(.081,12,8),s*(h<6?2.42:1.42),h,-3);
+  }
+  beam('trim',.68,1.22,1.14,0,9.43,-3.86);
+  for(let i=0;i<13;i++)put('iron',new T.TorusGeometry(.063,.016,7,18).scale(1,1.58,1),0,6.36-i*.145,-3.14,0,i%2?pi/2:0);
+  for(const h of [3.83,4.51]){
+    put('bronze',new T.CylinderGeometry(.32,.32,.085,12),0,h,-3.14);
+    put('sigil',new T.TorusGeometry(.312,.024,6,32),0,h,-3.14,pi/2);
+  }
+  put('iron',new T.ConeGeometry(.42,.32,12),0,4.71,-3.14);
+  for(let i=0;i<8;i++){
+    const a=i*pi/4;
+    beam('iron',.028,.67,.028,.266*Math.sin(a),4.17,-3.14+.266*Math.cos(a));
+  }
+  add(pack(),x,0,z);
+  flames.push([x,3.91,z-3.14,1.08]);
+  light(x,4.16,z-3.14,1.42,[1,.43,.12],8);
+  // Firelit airborne motes drift under the hoist in a single draw.
+  const dustGeo=new T.BufferGeometry(), cloud=new Float32Array(480*3);
+  for(let i=0;i<cloud.length;i++)cloud[i]=(Math.sin(i*52.37)*417.7%1+1)%1;
+  dustGeo.setAttribute('position',new T.BufferAttribute(cloud,3));
+  const dustMat=mats.hoistDust=new T.ShaderMaterial({
+    uniforms:{clock:U.uTime},transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+    vertexShader:`
+      uniform float clock;
+      varying float intensity;
+      void main(){
+        float h=fract(position.y+clock*(.017+position.x*.012));
+        vec3 p=vec3(position.x*6.-3.,h*6.,position.z*6.-3.);
+        p.x+=.38*sin(clock*.84+p.z*3.+h*8.);
+        p.z+=.32*cos(clock*.53+position.x*18.);
+        vec4 v=modelViewMatrix*vec4(p,1.);
+        gl_Position=projectionMatrix*v;
+        gl_PointSize=clamp(13./max(.1,-v.z),1.,5.);
+        intensity=sin(3.14159*h)*(.15+.68*pow(max(0.,sin(position.z*42.+clock*1.6)),4.))*smoothstep(.6,2.,-v.z);
+      }`,
+    fragmentShader:`varying float intensity;
+      void main(){vec2 p=gl_PointCoord*2.-1.;gl_FragColor=vec4(1.,.58,.19,intensity*max(0.,1.-dot(p,p)));}`
+  });
+  const motes=new T.Points(dustGeo,dustMat);
+  motes.position.set(x,.05,z-2.45);motes.frustumCulled=false;group.add(motes);
   // The ferryman's sixth passenger left a tally rack on the western railing.
   // Its seventh hook is empty. The water drop stops when the keeper falls.
   const rack={x:x-1.32,z:z+8.28,read:false};
@@ -232,6 +294,7 @@ export function tideworks({add,at,bev,proto,pr,solid,mats,group,light,flames},x,
   add(pack(),x,0,z);
   return {x,z,rack,valves,pressure:pressureDial(group),guardian:null,cleared:false,tick(dt,player){
     const near=Math.hypot(player.x-x,player.z-z)<49;
+    motes.visible=near;
     drop.visible=near&&!this.cleared;
     const drip=U.uTime.value*1.23%1;
     drop.position.set(rack.x+.19,1.34-.47*drip*drip,rack.z-.54);
