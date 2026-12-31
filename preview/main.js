@@ -171,6 +171,31 @@ function undertow(){
   }
   log('Undertow · '+n+' caught');
 }
+// Freeze the target at the beginning of the tell. The eruption resolves once,
+// even if the player leaves sight or the keeper changes attack state.
+function rupture(w,e,dt){
+  const vent=w.pressure;
+  if(!e?.alive){vent.cancel();return;}
+  if(!e.breach && e.hp<=e.max*.5){
+    e.breach=true;
+    e.pulse=3.5;e.warning=false;
+    goal();snd.play('growl');
+    msg('Lure him into the blue circle',2600);
+  }
+  if(!vent.step(dt))return;
+  const q=vent.root.position;
+  combatFX.pulse(new V3(q.x,q.y+1,q.z),'frost',2.1,.68);
+  snd.noise(180,3700,.65,.27);
+  const caught=o=>Math.hypot(o.x-q.x,o.z-q.z)<=1.9 && los(W,q.x,q.z,o.x,o.z);
+  if(caught(P)){
+    const a=anim(),b=a.block;
+    a.block=0;hitPlayer(15,q.x,q.z,null,true);a.block=b;
+  }
+  if(caught(e)&&P.hp>0){
+    damage(e,24,{x:0,z:1},false,.5);
+    if(e.alive){e.st='stagger';e.t=0;e.sg=2;log('Lockkeeper staggered');}
+  }
+}
 function millStep(dt){
   if(P.tideCd>0)P.tideCd=Math.max(0,P.tideCd-dt);
   const w=W.works;
@@ -179,19 +204,37 @@ function millStep(dt){
     const inside=Math.max(Math.abs(P.x-w.x),Math.abs(P.z-w.z))<13.6;
     if(w.inside!==inside){w.inside=inside;goal();}
     const e=w.guardian;
+    rupture(w,e,dt);
     if(e?.alive && Math.hypot(e.x-P.x,e.z-P.z)<12 && los(W,P.x,P.z,e.x,e.z)){
       foeBar(e);
       e.pulse-=dt;
-      if(e.pulse<1.45&&!e.warning){
+      if(e.breach && !e.nextFire && e.pulse<=1.65){
+        w.pressure.prime(P.x,Math.max(SURFACE,P.gy),P.z);
+        e.nextFire=true;e.pulse=6.5;
+        snd.noise(230,2200,1.52,.12);
+        log('Pressure rising · leave the circle');
+      }else if(e.pulse<1.45&&!e.warning){
         e.warning=true; snd.play('gate',0,.65);
         combatFX.pulse(new V3(e.x,e.y+1,e.z),'boss',1.2,1.3);
         msg('Fire ring · Dodge through it',1300);
       }
       if(e.pulse<=0){
-        e.pulse=e.hp<80?5:8; e.warning=false;
+        e.pulse=e.breach?5:8;e.nextFire=false; e.warning=false;
         waves.fire(e.x,e.z,13,12,6.7); snd.play('fire');
       }
     }
+  }
+  const v=w?.pressure;
+  const counting=v?.active && v.time>0;
+  pressureHint.hidden=!counting;
+  if(counting){
+    const q=v.root.position;
+    const danger=Math.hypot(P.x-q.x,P.z-q.z)<=1.9;
+    const bait=Math.hypot(w.guardian.x-q.x,w.guardian.z-q.z)<=1.9;
+    const prompt=danger?'Dash out':bait?'Keeper in range':'Lure him in';
+    pressureHint.style.color=danger?'#ffe09a':'#94ffff';
+    pressureHint.textContent=prompt+'  ·  '+v.time.toFixed(1)+' s';
+    pressureHint.style.backgroundSize=(100*v.time/1.65)+'% 3px';
   }
   const label=P.undertow ? (P.tideCd>0 ? 'Undertow  ·  '+Math.ceil(P.tideCd)+'s' : 'R  /  LB   Undertow ready') : '';
   if(label!==skillTag.textContent)skillTag.textContent=label;
@@ -222,7 +265,7 @@ const rattle = { land: (b, v) => { if (Math.hypot(b.x - P.x, b.z - P.z) < 16) { 
 function smash(b, dx = 0, dz = 0, v = 1.5) { const real = !!b.body; if (real) phys.shatter(b, dx, dz, v * .6); b.alive = false; stock(W); const c = b.k === 'urn' ? [.32, .19, .12] : [.2, .12, .07]; chips.burst(b.k === 'urn' ? 'stone' : 'wood', b.x, (b.y || 0) + .45, b.z, real ? 11 : 26, 2.6, b.k === 'urn' ? .05 : .075); if (b.k === 'barrel' && !real) chips.burst('iron', b.x, .4, b.z, 3, 2, .06); decals.floor(MARK.dust, b.x, b.z, 1.5, .7); sparks.burst(new V3(b.x, .4, b.z), 7, .7, [.09, .08, .07], -.6, 1.2, -.1); snd.play('smash', ...pan(b.x, b.z)); const r = Math.random(); if (r < .42) drop('gold', b.x, b.z); else if (r < .53) drop('potion', b.x, b.z); else if (r < .62) drop('mana', b.x, b.z); }
 function damage(e, m, d, crit, push = 1, zone = 'torso', side = 0) { if (!e.alive || e.st === 'roar') return; if (e.kind === 'boss' && e.st === 'stagger') m *= 1.25; m = Math.max(1, Math.round(m)); e.hp -= m; if (e.sp) { const c = Math.cos(e.yaw), s = Math.sin(e.yaw), lx = d.x * c - d.z * s, lz = d.x * s + d.z * c; react(e, zone, lx, lz, side || (Math.random() < .5 ? -1 : 1), (.5 + m / 40) * (push > 1.2 ? 1.5 : 1)); if (zone === 'legs') e.slow = 1.6; if (e.hp > 0 && e.kind === 'spider' && (push > 1.2 || crit || Math.random() < .3)) { const l = Object.keys(e.bones).filter(n => /^a\d/.test(n) && !e.lost?.has(n)); if (l.length > 4 && sever(e, l[Math.random() * l.length | 0], d, scene, .8)) snd.play('smash', ...pan(e.x, e.z), .4); } else if (e.hp > 0 && e.K.human && !e.K.cast && zone === 'torso' && !e.K.heavy && e.kind !== 'boss' && !e.K.bow && (push > 1.2 || crit) && e.hp < e.max * .6 && Math.random() < .55 && sever(e, 'uL', d, scene)) snd.play('smash', ...pan(e.x, e.z), .5); } e.seen = true; num(e, m, crit); const [p, g] = pan(e.x, e.z), plated = e.K.vars?.[0].armor && zone !== 'head'; snd.play('hit', p, g); if (plated) snd.play('block', p, g * .5); const h = e.y + (e.K.h || (zone === 'head' ? 1.6 : zone === 'legs' ? .6 : 1.2) * e.K.scale); combatFX.impact(new V3(e.x-d.x*e.K.r*.65,h,e.z-d.z*e.K.r*.65),{x:-d.x,z:-d.z},plated?'metal':e.kind==='spider'?'shell':'bone',crit?1.5:push>1.2?1.25:.85); sparks.burst(new V3(e.x - d.x * .25, h, e.z - d.z * .25), crit ? 26 : 15, 2.6, e.kind === 'spider' ? [.16, .22, .05] : [.30, .26, .20], e.kind === 'spider' ? -.05 : -.028, .6, 9, { x: d.x * .4, z: d.z * .4 }); { const n = Math.min(22, 4 + m * .16 | 0), px = e.x - d.x * e.K.r * .5, pz = e.z - d.z * e.K.r * .5; if (e.kind === 'spider') { decals.floor(MARK.splat, e.x + d.x * (.3 + Math.random() * .6), e.z + d.z * (.3 + Math.random() * .6), .35 + m * .008); } else { chips.burst(plated ? 'iron' : 'bone', px, h, pz, plated ? n * .4 : n, 2.3, plated ? .018 : .026, { x: d.x * .35, z: d.z * .35 }); if (crit || push > 1.2) sparks.burst(new V3(px, h, pz), 4, .6, [.13, .12, .10], -.4, .8, -.1); } } sparks.burst(new V3(e.x - d.x * .3, h, e.z - d.z * .3), 7, 3, [10, 5, 1.4], .011, .25, 6); const big = e.kind === 'boss' ? .1 : e.kind === 'keeper' || e.kind === 'brute' ? .35 : 1; e.kb.x += d.x * 4.2 * push * big; e.kb.z += d.z * 4.2 * push * big; if (e.kind !== 'boss' && e.st !== 'rise' && (push > 1.2 || (e.st !== 'strike' && Math.random() < .55 * big))) { e.st = 'stagger'; e.t = 0; e.sg = push > 1.2 ? .75 : .34; } if (e.hp <= 0) kill(e, d, push); foeBar(e); }
 function kill(e, d, push) { if (!e.alive) return; e.alive = false; if(e.lockkeeper){
-    waves.clear(); W.works.cleared=true; P.undertow=true; P.tideCd=0; P.gold+=35;
+    waves.clear(); pressureHint.hidden=true; W.works.pressure.cancel(); W.works.cleared=true; P.undertow=true; P.tideCd=0; P.gold+=35;
     P.hp=Math.min(P.max,P.hp+35);
     snd.play('level'); msg('Undertow acquired · R',3000);
     log('+35 gold · +35 health · R slows nearby enemies');goal();
@@ -295,6 +338,10 @@ function descend() { state = 'fade'; snd.play('gate'); let t = 0; const f = () =
 // ---------------------------------------------------------------- HUD
 let mt; const msg = (t, d) => { const m = $('msg'); m.textContent = t; m.style.opacity = 1; clearTimeout(mt); mt = setTimeout(() => m.style.opacity = 0, d); };
 const log = t => { const d = document.createElement('div'); d.textContent = t; $('log').append(d); setTimeout(() => d.remove(), 5000); while ($('log').children.length > 5) $('log').firstChild.remove(); };
+const pressureHint=document.createElement('div');
+pressureHint.hidden=true;
+pressureHint.style.cssText='margin:7px auto 0;padding:3px 0 7px;font:600 15px Georgia,serif;letter-spacing:.055em;background:linear-gradient(90deg,#27a4c9,#c6ffff,#27a4c9) center bottom no-repeat';
+$('foe').append(pressureHint);
 const skillTag=document.createElement('div');
 skillTag.style.cssText='color:#92e1d8;font-size:15px;margin-top:4px';
 $('goal').append(skillTag);
@@ -308,7 +355,7 @@ const goal = () => {
   if(millTarget()){
     const w=W.works;
     $('goal').children[0].textContent='The Tideworks';
-    $('goal').children[1].textContent=w.guardian ? 'Defeat the Lockkeeper' :
+    $('goal').children[1].textContent=w.guardian ? (w.guardian.breach?'Lure him into the blue eruption':'Defeat the Lockkeeper') :
       'Close the sluices  ·  '+w.valves.filter(v=>v.closed).length+' / 2';
     return;
   }
