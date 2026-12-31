@@ -72,6 +72,26 @@ export function swordGeo(shape, make, seed = 1) { const o = [], a = (m, g) => { 
   if (shape === 4) { const L = .93, y0 = gy + .010; put(blade({ L, y0, w: t => .054 - .024 * t, th: .0062, tip: .13, ful: .0017, nicks: nk, seed })); tip = y0 + L; if (make === 1 || make === 4) a('rune', runes(y0 + .09, y0 + .5, 0, .0018, 13, seed));
     a('guard', bar([[-.118, gy + .026, 0], [-.07, gy + .004, 0], [0, gy, 0], [.07, gy + .004, 0], [.118, gy + .026, 0]], t => { const e = Math.abs(t - .5) * 2; return [.0066 + .001 * e, .0078 - .001 * e]; }, 34)); for (const s of [1, -1]) { a('trim', at(new THREE.SphereGeometry(.0105, 16, 12), s * .119, gy + .027, 0)); a('guard', at(new THREE.TorusGeometry(.021, .0034, 10, 30, 3.1416), 0, gy - .002, s * .004, 1.571, 0, 0)); } a('guard', at(new THREE.BoxGeometry(.04, .024, .02), 0, gy, 0)); a('grip', at(grip(.17, .0130, 21), 0, -.036, 0)); a('trim', oval(at(new THREE.TorusGeometry(.0148, .0026, 8, 28), 0, -.04, 0, 1.571))); if (rich || make === 1) a('wire', at(wire(.075, .0147, 8), 0, .004, 0));
     a('pommel', oval(at(lathe([[0, .030], [.0105, .030], [.012, .022], [.0165, .006], [.0195, -.006], [.0185, -.014], [.012, -.020], [.006, -.022], [.005, -.027], [0, -.028]], 30), 0, -.148, 0))); a('gem', at(new THREE.SphereGeometry(.0068, 14, 10), 0, -.153, .0155)); a('gem', at(new THREE.SphereGeometry(.0068, 14, 10), 0, -.153, -.0155)); }
+  // Paired swept quillons frame the stone on both sides of the tang.
+  if(shape!==3){
+    const span=[.094,.068,.071,0,.109][shape];
+    for(const face of [-1,1]){
+      const z=face*.014;
+      a('gilt',at(new THREE.TorusGeometry(.013,.0024,8,36),0,gy,z));
+      a('jewel',at(new THREE.OctahedronGeometry(.0118,1),0,gy,z,0,0,0,new V3(1,1,.62)));
+      for(const side of [-1,1]){
+        const x=span*side, rise=shape===1?-.027*side:shape===4?.026:.011;
+        a('gilt',bar([[0,gy+.012,z],[x*.32,gy+.024,z*.68],[x*.72,gy+rise+.016,z*.52],[x,gy+rise,0]],
+          t=>[.002+.002*t,.002+.003*t],24,10));
+        a('gilt',bar([[side*.013,gy,z],[x*.44,gy+rise*.4,z*.72],[x,gy+rise,0]],()=>[.0016,.0016]));
+        if(shape===0||shape===4){
+          const h=shape===4?.0035:.003;
+          a('gilt',bar([[side*.017,gy+.015,z*.69],[side*.014,gy+.045,face*h],[side*.012,gy+.105,face*h],[side*.006,gy+.158,face*h*.84]],
+            t=>[.0016-.0012*t,.001],28));
+        }
+      }
+    }
+  }
   // Small forged collars and peened rivets make the guard-to-blade connection
   // read as assembled metalwork. Keep the scanned estoc untouched.
   if(shape!==3){
@@ -98,6 +118,8 @@ function mats(make, vm) { const key = make + (vm ? 'v' : ''); if (cache[key]) re
   // Only weapon materials opt into the directional steel and leather microfinish.
   // Leave the scanned estoc's supplied maps and glowing cinder fuller intact.
   for(const k of ['blade','edge','fuller'])if(make!==3||k==='edge')M[make][k].defines.BLADE_DETAIL=1;
+  M[make].gilt=pol(make===3?0xb05a32:0xe6ad59);
+  M[make].jewel=make===0?gem(0x083a38,0x26cdb9,.55):M[make].gem;
   M[make].grip.defines.GRIP_DETAIL=1;
   return cache[key] = M[make]; }
 export function parse(name) { let s = SHAPES.findIndex(n => name.endsWith(n)), m = MAKES.findIndex(n => name.startsWith(n)); return [s < 0 ? 0 : s, m < 0 ? 0 : m]; }

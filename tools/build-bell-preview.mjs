@@ -4,7 +4,7 @@
 import {mkdir, readFile, writeFile, copyFile, readdir} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 
-const files = ['main.js','materials.js','world.js','vault.js','bell-shrine.js','chapel.js','post.js','tideworks.js','actors.js'];
+const files = ['main.js','arms.js','weapons.js','duel.js','materials.js','world.js','vault.js','bell-shrine.js','chapel.js','post.js','tideworks.js','actors.js'];
 const hash = createHash('sha256');
 await mkdir('preview',{recursive:true});
 for(const name of files) {
