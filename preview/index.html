@@ -42,7 +42,15 @@ dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 20px;margin:6px 0;
 #tale{position:fixed;left:0;right:0;bottom:15vh;z-index:3;text-align:center;font:600 clamp(26px,3vw,46px)/1.15 "Grenze Gotisch",serif;color:var(--ink);text-shadow:0 2px 18px #000,0 0 3px #000;padding:0 8vw;opacity:0;transition:opacity .8s;pointer-events:none}#tale.on{opacity:1}#skip{position:fixed;right:34px;bottom:28px;z-index:3;font-size:15px;color:var(--dim);text-shadow:0 1px 6px #000}
 @media(prefers-reduced-motion:reduce){.dmg,#log div{animation-timing-function:steps(1,end)}#beav,#disc,#beav b{animation:none!important}#beav b{display:none}#intro p{animation:none!important}#trip img.in{animation:none}}
 @media(max-width:760px){#haskey{right:16px;bottom:122px;width:130px}#goal{max-width:46vw}#map{width:120px;height:120px}#fps{top:150px}#bars{left:16px;bottom:16px}#belt{right:16px;bottom:16px;gap:6px}}
-</style><link rel="stylesheet" href="./interface.css"></head><body>
+</style><link rel="stylesheet" href="./interface.css"><style>
+#manualInfo,#saveNotice{display:block;color:#e0c796;font:15px/1.25 Georgia,serif;letter-spacing:.01em}
+#manualInfo:empty,#saveNotice:empty{display:none}
+#manualInfo{padding:0 12px 4px}
+#manualLoad,#manualSave{border-color:#987240;color:#ffe7bc}
+#pause .pause-actions button{margin:5px 0}
+#pause,#menu{overflow-y:auto}
+@media(max-height:650px){#pause .pause-shell,#menu .menu-shell{margin-block:auto}#pause .pause-actions button{min-height:34px;padding-block:6px}}
+</style></head><body>
 <canvas id="c"></canvas>
 <div id="intro"><div id="disc"><div id="beav"><img src="./beaver.png" alt="" width="420" height="477"><b style="left:33.3%;top:26.2%;width:17.4%;height:15.4%"></b><b style="left:73.2%;top:25.6%;width:18.2%;height:15.2%"></b></div></div><p>Bucktooth Beaver Games</p></div>
 <script>
@@ -64,9 +72,9 @@ dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 20px;margin:6px 0;
 <section class="scr" id="load"><h1>Hollowmarch</h1><p id="lt">Quarrying stone…</p><i><b></b></i><div id="studio"><img src="./studio-logo.png" alt="" width="84" height="84"><span>Created by<strong>Bucktooth Beaver Games</strong></span></div></section>
 <section id="trip" hidden><img id="tp" alt=""><div role="status"><span id="tf"></span><strong id="th"></strong><p id="tt"></p><i id="tripProgress" role="progressbar" aria-label="Dungeon loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><b id="tb"></b></i><small><span id="ts"></span><span id="tn2"></span></small></div></section>
 <section class="scr" id="menu" hidden><div class="menu-shell"><h1>Hollowmarch</h1><p>Six crossed at dawn. Seven came back.</p>
-<div class="menu-actions"><button id="go">Start</button><button id="cont" hidden>Continue</button><button id="opt">Settings</button></div>
+<div class="menu-actions"><button id="go">Start</button><button id="manualLoad" hidden>Load game</button><small id="manualInfo" role="status"></small><button id="cont" hidden>Continue</button><button id="opt">Settings</button></div>
 <dl><dt>W A S D</dt><dd>Move, with Shift to run and Space to dodge</dd><dt>Left mouse</dt><dd>Swing. Hold for a heavy blow</dd><dt>Right mouse</dt><dd>Block. Time it late to parry</dd><dt>F, Q, E</dt><dd>Firebolt, drink potion, interact</dd><dt>V</dt><dd>Look over your sword</dd><dt>Esc / P</dt><dd>Pause and view equipment</dd></dl></div></section>
-<section class="scr" id="pause" hidden><div class="pause-shell surface"><div class="pause-actions"><h2>Paused</h2><button id="res">Resume</button><button id="opt2">Settings</button><button id="quit">Abandon run</button></div><section class="equipment-panel" aria-labelledby="equipHeading"><h3 id="equipHeading">Equipment</h3><div class="equipped"><span>Equipped weapon</span><strong id="pauseWeapon"></strong><span id="pauseDamage"></span></div><dl><dt>Level</dt><dd id="pauseLevel"></dd><dt>Gold</dt><dd id="pauseGold"></dd><dt>Potions</dt><dd id="pausePots"></dd><dt>Floor key</dt><dd id="pauseKey"></dd><dt>Health</dt><dd id="pauseHealth"></dd><dt>Stamina</dt><dd id="pauseStamina"></dd><dt>Mana</dt><dd id="pauseMana"></dd><dt>Damage reduction</dt><dd id="pauseArmour"></dd><dt>Critical chance</dt><dd id="pauseCrit"></dd></dl></section></div></section>
+<section class="scr" id="pause" hidden><div class="pause-shell surface"><div class="pause-actions"><h2>Paused</h2><button id="res">Resume</button><button id="manualSave">Save game</button><small id="saveNotice" role="status"></small><button id="opt2">Settings</button><button id="quit">Abandon run</button></div><section class="equipment-panel" aria-labelledby="equipHeading"><h3 id="equipHeading">Equipment</h3><div class="equipped"><span>Equipped weapon</span><strong id="pauseWeapon"></strong><span id="pauseDamage"></span></div><dl><dt>Level</dt><dd id="pauseLevel"></dd><dt>Gold</dt><dd id="pauseGold"></dd><dt>Potions</dt><dd id="pausePots"></dd><dt>Floor key</dt><dd id="pauseKey"></dd><dt>Health</dt><dd id="pauseHealth"></dd><dt>Stamina</dt><dd id="pauseStamina"></dd><dt>Mana</dt><dd id="pauseMana"></dd><dt>Damage reduction</dt><dd id="pauseArmour"></dd><dt>Critical chance</dt><dd id="pauseCrit"></dd></dl></section></div></section>
 <section class="scr" id="sets" hidden><div class="settings-shell surface"><h2>Settings</h2><div class="set"><label for="q">Quality</label><select id="q"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option><option value="3">Ultra</option></select><label for="auto">Hold 60 fps</label><span><input type="checkbox" id="auto"> <label for="auto">lower resolution when needed</label></span><label for="gore">Wounds</label><select id="gore"><option value="0">None</option><option value="1">Cuts</option><option value="2">Cuts and lost limbs</option></select><label for="sens">Mouse speed</label><input type="range" id="sens" min=".2" max="3" step=".05"><label for="fov">Field of view</label><input type="range" id="fov" min="60" max="100" step="1"><label for="bri">Brightness</label><input type="range" id="bri" min=".6" max="2" step=".05"><label for="vol">Volume</label><input type="range" id="vol" min="0" max="1" step=".05"><label for="shk">Camera motion</label><input type="range" id="shk" min="0" max="1" step=".1"></div><p id="tn">All settings apply straight away.</p><div class="settings-actions"><button id="full">Toggle full screen</button><button id="back">Back</button></div></div></section>
 <section class="scr" id="perk" tabindex="-1" hidden><h2>Choose a boon</h2><div id="cards"></div><div id="sure" role="alertdialog" aria-labelledby="sn" aria-describedby="sd sw" hidden><strong id="sn"></strong><p id="sd"></p><p class="w" id="sw">Are you sure? This can't be changed once you confirm.</p><div><button id="yes">Yes</button><button id="no">No</button></div></div></section>
 <section class="scr" id="end" hidden><div class="end-shell surface"><h2 id="et"></h2><p id="es"></p><div><button id="deeper">Go deeper</button><button id="again">New run</button></div></div></section>
@@ -96,8 +104,8 @@ dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 20px;margin:6px 0;
     "../preview/hands.js": "./hands.js",
     "../preview/idle.js": "./idle.js",
     "../preview/loading.js": "./loading.js",
-    "./main.js": "../preview/main.js?v=stance-1",
-    "../preview/main.js": "../preview/main.js?v=stance-1",
+    "./main.js": "../preview/main.js?v=archive-1",
+    "../preview/main.js": "../preview/main.js?v=archive-1",
     "./materials.js": "../preview/materials.js?v=10f62e2d5b",
     "../preview/materials.js": "../preview/materials.js?v=10f62e2d5b",
     "../preview/physics.js": "./physics.js",
@@ -115,8 +123,8 @@ dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 20px;margin:6px 0;
     "../preview/viewfeel.js": "./viewfeel.js",
     "./weapons.js": "../preview/weapons.js?v=10f62e2d5b",
     "../preview/weapons.js": "../preview/weapons.js?v=10f62e2d5b",
-    "./world.js": "../preview/world.js?v=10f62e2d5b",
-    "../preview/world.js": "../preview/world.js?v=10f62e2d5b"
+    "./world.js": "../preview/world.js?v=archive-1",
+    "../preview/world.js": "../preview/world.js?v=archive-1"
   }
 }</script>
-<script type="module" src="../preview/main.js?v=stance-1"></script></body></html>
+<script type="module" src="../preview/main.js?v=archive-1"></script></body></html>
