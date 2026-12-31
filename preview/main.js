@@ -25,7 +25,7 @@ import { loadPhysics, Props, Bits } from './physics.js';
 const $ = i => document.getElementById(i), V3 = THREE.Vector3, clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t, qs = new URLSearchParams(location.search);
 // The playable preview never reads or overwrites campaign saves.
 const bellPreview = document.documentElement.hasAttribute('data-bell-preview') || qs.has('bell');
-let millStart = bellPreview && qs.has('tide');
+let millStart = bellPreview && qs.has('test') && qs.has('tide');
 const slot = k => bellPreview ? 'bell-preview.' + k : k;
 const store = { get: k => { try { return JSON.parse(localStorage.getItem(slot(k))); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(slot(k), JSON.stringify(v)); } catch {} } };
 const S = Object.assign({ q: 2, gore: 2, auto: true, sens: 1, fov: 78, bri: 1, vol: .7, shk: 1 }, store.get('hm.set')); let save = store.get('hm.run');
@@ -56,7 +56,10 @@ async function retexture() { if (texBusy) return; texBusy = true; while (texSize
 let turn = 0; const lit = [];
 function resetActorTorches(){for(const t of wallT){t.t=null;t.f=0;t.u.value.w=0;} U.uActorPower.value.set(0,0,0);}
 function wallShadows(dt, eye=P) { if (!Q[S.q].torches || !eye || !W?.seen) return; lit.length = 0; for (const f of W.flames) { if (f[1] <= 1 || !W.seen[(f[2] / C | 0) * N + (f[0] / C | 0)]) continue; const d = Math.hypot(f[0] - eye.x, f[2] - eye.z); if (d < 15) { let i = lit.length; while (i && lit[i - 1].d > d) i--; if (i < 3) { lit.splice(i, 0, { f, d }); if (lit.length > 3) lit.pop(); } } }
-  for (const s of wallT) { if (!(s.t && lit.some(o => o.f === s.t))) { s.f = Math.max(0, s.f - dt * 4); if (s.f === 0) { s.t = lit.find(o => !wallT.some(w => w.t === o.f))?.f || null; if (s.t) { s.l.position.set(s.t[0], s.t[1] + .12, s.t[2]); s.l.shadow.needsUpdate = true; s.age = 0; } } } else s.f = Math.min(1, s.f + dt * 3); s.u.value.set(s.l.position.x, s.l.position.y, s.l.position.z, s.f); s.age = (s.age || 0) + 1; }
+  for (const s of wallT) { if (!(s.t && lit.some(o => o.f === s.t))) { s.f = Math.max(0, s.f - dt * 4); if (s.f === 0) { s.t = lit.find(o => !wallT.some(w => w.t === o.f))?.f || null; if (s.t) { s.l.position.set(s.t[0], s.t[1] + .12, s.t[2]); s.l.shadow.needsUpdate = true; s.age = 0; } } } else s.f = Math.min(1, s.f + dt * 3); const phase=s.l.position.x*2.73+s.l.position.z*4.17;
+    const flicker=.93+.052*Math.sin(T*8+phase)+.038*Math.sin(T*17.2+phase*2)+.025*Math.sin(T*3.7-phase);
+    s.power=s.f*flicker;
+    s.u.value.set(s.l.position.x, s.l.position.y, s.l.position.z, s.power); s.age = (s.age || 0) + 1; }
   for (let k = 0; k < 3; k++) { const s = wallT[turn = (turn + 1) % 3]; if (s.t && s.age > 1 && (s.age > 40 || stirring(s.l.position))) { s.l.shadow.needsUpdate = true; s.age = 0; break; } } }
 function stirring(p) { const near = (x, z, r) => (x - p.x) ** 2 + (z - p.z) ** 2 < r; if (body?.group.visible && near(P.x, P.z, 70)) return true; for (const e of foes) if (e.mesh.visible && (e.alive || e.dt < 4) && near(e.x, e.z, 110)) return true; for (const i of items) if (near(i.g.position.x, i.g.position.z, 60)) return true; for (const b of bolts) if (near(b.m.position.x, b.m.position.z, 60)) return true; if (phys?.stirs(p, 60)) return true; return !!W.traps?.l.length && W.traps.l.some(t => near(t.x, t.z, 60)); }
 let frameNo = 0;
@@ -68,7 +71,7 @@ const need = l => 40 + l * 32;
 const PERKS = [['Oxblood', 'Gain 25 maximum health and heal it now.', p => { p.max += 25; p.hp += 25; }], ['Whetted Edge', 'Your weapon deals 18% more damage.', p => p.dmg *= 1.18], ['Leech Iron', 'Each hit restores 2 health.', p => p.leech += 2], ['Kindled Veins', 'Firebolt deals 45% more damage.', p => p.bolt *= 1.45], ['Deep Lungs', 'Gain 30 maximum stamina.', p => p.stm += 30], ['Cruel Eye', 'Critical chance rises by 10%.', p => p.crit += .1], ['Warded Skin', 'Take 10% less damage.', p => p.arm = 1 - (1 - p.arm) * .9], ['Ember Well', 'Gain 25 mana, and it returns faster.', p => { p.mpm += 25; p.regen += 1.5; }], ['Fleet Foot', 'Move 9% faster.', p => p.speed *= 1.09], ['Bitter Plate', 'Attackers you block take 12 damage.', p => p.thorns += 12]];
 // ---------------------------------------------------------------- level
 let oldW = null; const sweepOld = () => { if (oldW) dispose(oldW); oldW = null; };
-function clearCombatFX() { U.uContactCount.value=0; combatFX.clear(); trail?.clear(); foeTrail?.clear(); }
+function clearCombatFX() { burning.clear(); U.uContactCount.value=0; combatFX.clear(); trail?.clear(); foeTrail?.clear(); }
 function groundFX(x,z,r,kind='dust',life=.6) { if (!W.open(x / C | 0,z / C | 0)) return; const y=W.fy(x,z); if (Number.isFinite(y) && y>-2) combatFX.ground(new V3(x,y+.045,z),r,kind,life); }
 function build(depth) {
   clearCombatFX(); resetActorTorches(); arrive.t && clearTimeout(arrive.t); if (W) { W.blade?.removeFromParent(); scene.remove(W.group); sweepOld(); emptyOut(W); oldW = W; } foes.forEach(e => { scene.remove(e.mesh); e.loose?.forEach(d => d.b.removeFromParent()); e.mesh.skeleton.dispose(); }); bolts.forEach(b => objs.remove(b.m)); objs.clear(); if (gone && lash > 0) { lash = 0; arms.L.stage = 2; arms.L.show(); } gone = null; foes = []; bolts = []; items = []; chests = [];
@@ -235,7 +238,21 @@ function millStep(dt){
   const v=w?.pressure;
   const counting=v?.active && v.time>0;
   pressureHint.hidden=!counting;
+  if(!counting && burning.size){
+    let urgent=Infinity;
+    for(const [b,time] of burning){
+      if(b.alive && Math.hypot(b.x-P.x,b.z-P.z)<4.3 && Math.abs((b.y||0)-P.gy)<2 && los(W,P.x,P.z,b.x,b.z))urgent=Math.min(urgent,time);
+    }
+    if(Number.isFinite(urgent)){
+      pressureHint.hidden=false;
+      pressureHint.style.color='#ffd098';
+      pressureHint.style.backgroundImage='linear-gradient(90deg,#b4411e,#ffdf84,#b4411e)';
+      pressureHint.textContent='Barrel lit · Move clear · '+urgent.toFixed(1)+' s';
+      pressureHint.style.backgroundSize=(100*urgent/1.3)+'% 3px';
+    }
+  }
   if(counting){
+    pressureHint.style.backgroundImage='linear-gradient(90deg,#27a4c9,#c6ffff,#27a4c9)';
     const q=v.root.position;
     const danger=Math.hypot(P.x-q.x,P.z-q.z)<=1.9;
     const bait=Math.hypot(w.guardian.x-q.x,w.guardian.z-q.z)<=1.9;
@@ -281,6 +298,73 @@ const wallNormal = (x0, z0, x1, z1) => { const cx = x0 / C | 0, cz = z0 / C | 0,
 // a light blow knocks a barrel or crate about, the next one (or any heavy blow) breaks it
 function batter(b, n, dx, dz, v) { if (!b.body) { smash(b, dx, dz, v); return; } b.hp -= n; if (b.hp <= 0) { smash(b, dx, dz, v); return; } phys.knock(b, dx, dz, v); snd.play('knock', ...pan(b.x, b.z)); chips.burst('wood', b.x - dx * b.r, (b.y || 0) + .5, b.z - dz * b.r, 7, 1.8, .03, { x: -dx * .4, z: -dz * .4 }); sparks.burst(new V3(b.x - dx * b.r, (b.y || 0) + .5, b.z - dz * b.r), 3, .5, [.12, .10, .08], -.35, .7, -.1); }
 const rattle = { land: (b, v) => { if (Math.hypot(b.x - P.x, b.z - P.z) < 16) { const [p, g] = pan(b.x, b.z); snd.play('knock', p, g * Math.min(1, v * .22)); } if (v > 4.2 && b.k !== 'barrel' || v > 6.5) b.lost = 2; }, hit: (b, e, v, d) => { damage(e, 9 + v * 4, { x: d.x / v, z: d.z / v }, false, 1.2, 'legs'); batter(b, 1, 0, 0, .1); }, lost: b => { if (b.lost === 2) { b.lost = 0; b.alive = true; smash(b, 0, 0, 0); } else { b.alive = false; stock(W); } } };
+// Lit barrels follow their physics bodies until the fuse runs out.
+const burning=new Map();
+function ignite(b,delay){
+  if(!b.alive||b.k!=='barrel')return;
+  if(burning.has(b)){burning.set(b,Math.min(delay,burning.get(b)));return;}
+  burning.set(b,delay);
+  snd.play('fire',...pan(b.x,b.z));
+}
+function burnStep(dt){
+  let light=null,closest=12;
+  for(const [b,left] of [...burning]){
+    if(!b.alive){burning.delete(b);continue;}
+    const {x,z}=b,y=(b.y||0)+.82*b.s,t=left-dt;
+    const d=Math.hypot(P.x-x,P.z-z);
+    if(t>0){
+      burning.set(b,t);
+      if(d<closest){closest=d;light=b;}
+      if(d<28){
+        for(let i=0;i<2;i++){
+          const a=T*19+i*Math.PI;
+          sparks.add(x+.16*Math.cos(a),y,z+.16*Math.sin(a),Math.sin(a)*.4,1.3+Math.random(),Math.cos(a)*.4,12,2.8,.28,.038,.36,1);
+        }
+      }
+      continue;
+    }
+    burning.delete(b);
+    const p=new V3(x,y,z);
+    smash(b,0,0,5);
+    combatFX.pulse(p,'fire',2.25,.52);
+    groundFX(x,z,3.1,'dust',.65);
+    sparks.burst(p,52,6,[13,4,.4],.024,.63,6);
+    decals.floor(MARK.scorch,x,z,2.7,.85);
+    snd.play('boom',...pan(x,z));
+    boom={p,t:.36,c:[10,3,.6]};
+    shake=Math.max(shake,.44*clamp(1-d/10,0,1));
+    const clear=(a,h,c)=>Math.abs(h-y)<2.3&&los(W,x,z,a,c);
+    for(const e of [...foes]){
+      const r=Math.hypot(e.x-x,e.z-z);
+      if(!e.alive||r>3.8||!clear(e.x,e.y,e.z))continue;
+      damage(e,Math.round(54-10*r),{x:(e.x-x)/(r||1),z:(e.z-z)/(r||1)},false,1.8);
+    }
+    if(d<3.2&&clear(P.x,P.gy,P.z)&&state==='play')hitPlayer(16-3*d,x,z,null,true);
+    for(const q of W.breakables){
+      const r=Math.hypot(q.x-x,q.z-z);
+      if(!q.alive||r>3.1||!clear(q.x,q.y||0,q.z))continue;
+      if(q.k==='barrel')ignite(q,.36+.1*r);
+      else if(r<2.35)smash(q,(q.x-x)/(r||1),(q.z-z)/(r||1),4);
+    }
+    phys.blast(x,y,z,3.5,5);
+  }
+  if(light&&!boom&&light.alive){
+    const l=pool[1];
+    l.position.set(light.x,(light.y||0)+1.04*light.s,light.z);
+    l.color.setRGB(1,.26,.04);
+    l.intensity=9+2*Math.sin(T*29)+2*Math.sin(T*17);
+  }
+}
+function evadeFire(e){
+  for(const [b,left] of burning){
+    const x=e.x-b.x,z=e.z-b.z,r=Math.hypot(x,z);
+    if(!b.alive||r>3.7||r<.01||left<.1||!los(W,e.x,e.z,b.x,b.z))continue;
+    for(const turn of [0,1,-1]){
+      const dx=(x-z*turn)/r/Math.hypot(1,turn),dz=(z+x*turn)/r/Math.hypot(1,turn);
+      if(W.F.way(e.x,e.z,e.x+dx*1.1,e.z+dz*1.1))return [dx,dz];
+    }
+  }
+}
 function smash(b, dx = 0, dz = 0, v = 1.5) {
   if(!b.alive)return;
   if(b.frost){
@@ -353,7 +437,7 @@ function loot(dt) { hold = null; let hd = 1.9; const look = (x, z, r) => { const
         snd.tone(hz,hz*.998,seconds,gain);
       for (const e of foes) if (e.alive && Math.hypot(e.x-c.x,e.z-c.z)<11)
         e.slow = Math.max(e.slow || 0, 6);
-      msg(millTarget() ? 'Follow the teal trail to the Tideworks' : 'The bell reveals a path in gold', 3200);
+      msg(millTarget() ? 'Follow the teal dots on your map to the Tideworks' : 'The bell reveals a path in gold', 3200);
     } snd.play('key', 0, .5); setTimeout(() => snd.play('gate', 0, .4), 230); } }; } }
   if(W.works && !hold)for(const v of W.works.valves){
     if(!v.closed && look(v.x,v.z,2.35)<2.35)
@@ -410,10 +494,10 @@ const goal = () => {
     const w=W.works;
     $('goal').children[0].textContent='The Tideworks';
     $('goal').children[1].textContent=w.guardian ? (w.guardian.breach?'Lure him into the blue eruption':'Defeat the Lockkeeper') :
-      'Close the sluices  ·  '+w.valves.filter(v=>v.closed).length+' / 2';
+      'Turn both brass wheels with E  ·  '+w.valves.filter(v=>v.closed).length+' / 2';
     return;
   }
- $('goal').children[0].textContent = W.th.name; $('goal').children[1].textContent = `Floor ${P.depth}. ` + (bellPreview && W.bell && !W.tolled ? 'Open the reliquary beneath the bell.' : W.boss ? 'Defeat the Horned Warden.' : P.key ? 'Find the great door and descend.' : 'Hunt the Keybearer for the key.'); };
+ $('goal').children[0].textContent = W.th.name; $('goal').children[1].textContent = `Floor ${P.depth}. ` + (bellPreview && W.bell && !W.tolled ? 'Press E to open the reliquary beneath the bell.' : W.boss ? 'Defeat the Horned Warden.' : P.key ? 'Find the great door and descend.' : 'Hunt the Keybearer for the key.'); };
 const pv = new V3(); function num(e, m, c) { pv.set(e.x, e.y + (e.kind === 'boss' ? 3 : e.K.h ? 1 : 1.75), e.z).project(cam); if (pv.z > 1) return; const d = document.createElement('div'); d.className = 'dmg' + (c ? ' crit' : ''); d.textContent = m; d.style.left = (pv.x * .5 + .5) * innerWidth + (Math.random() - .5) * 50 + 'px'; d.style.top = (.5 - pv.y * .5) * innerHeight + 'px'; $('nums').append(d); setTimeout(() => d.remove(), 800); }
 let fe, ft = 0; function foeBar(e) { fe = e; ft = 4; }
 const bars = [...document.querySelectorAll('#bars .bar b')], hpT = document.querySelector('#bars .hp span'), foeB = document.querySelector('#foe b'), last = {}; const put = (k, v, f) => { if (last[k] !== v) { last[k] = v; f(v); } };
@@ -544,7 +628,11 @@ function enemies(dt) { const fk = (P.z / C | 0) * N + (P.x / C | 0); if (fk !== 
     else if (e.kind === 'boss' && warden(e, dt, d, dx, dz, B)) { vx = B.vx; vz = B.vz; face = B.face ?? face; }
     else if (e.st === 'rise') { if (e.t > 1.3) { e.st = 'chase'; e.cd = .5; } }
     else if (e.st === 'chase') { let tx = dx / d, tz = dz / d; const inR = (K_.ranged || Math.abs(e.y - P.gy) < 1.2) && d < K_.reach + (K_.ranged ? 0 : e.sk > .3 ? .35 : -.15); if ((!e.los || !K_.ranged && !e.way) && W.ff) { const cx = e.x / C | 0, cz = e.z / C | 0; let b = W.ff[cz * N + cx], g = null; if (b < 0) b = 999; for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const q = W.open(cx + i, cz + j) && W.F.pass(cx, cz, cx + i, cz + j, true) ? W.ff[(cz + j) * N + cx + i] : -1; if (q >= 0 && q < b) { b = q; g = [cx + i, cz + j]; } } if (g) { const ax = (g[0] + .5) * C - e.x, az = (g[1] + .5) * C - e.z, al = Math.hypot(ax, az) || 1; tx = ax / al; tz = az / al; } face = Math.atan2(tx, tz); }
-      if (K_.ranged && e.los && d < 4.5) { vx = -tx * K_.sp * .8; vz = -tz * K_.sp * .8; } else if (!(inR && e.los)) { vx = tx * K_.sp * hot; vz = tz * K_.sp * hot; e.sk = e.move < K_.sp * .3 ? Math.min(1.6, (e.sk || 0) + dt) : Math.max(0, (e.sk || 0) - dt * .7); if (e.sk > .35) { if (!e.sd || (e.sT -= dt) < 0) { e.sd = e.sd ? -e.sd : e.ph % 2 > 1 ? 1 : -1; e.sT = .9 + Math.random() * .8; } vx = (tx * .35 - tz * e.sd) * K_.sp * hot; vz = (tz * .35 + tx * e.sd) * K_.sp * hot; } } else if (!K_.ranged && e.kind !== 'boss') { const o = Math.sin(e.home[0] * 3 + T * .45 + e.home[1]) > 0 ? .75 : -.75; vx = -tz * o; vz = tx * o; if (e.cd > .35 && !e.clip && Math.random() < dt * .5) taunt(e); } else if (K_.ranged) { const s = Math.sin(e.ph * .6 + e.home[0]) > 0 ? 1 : -1; vx = -tz * s * .8; vz = tx * s * .8; } const busy = foes.filter(o => o !== e && o.alive && (o.st === 'wind' || o.st === 'strike') && !o.K.ranged).length; if (e.kind !== 'boss' && inR && e.los && e.cd < 0 && (K_.ranged ? foes.filter(o => o !== e && o.alive && o.K.ranged && o.st === 'wind').length < 2 : busy < 2)) { e.st = 'wind'; e.t = 0; e.atk = Math.random() < .5 ? 1 : 0; e.done = false; if (e.kind === 'boss') { e.atk = 1; snd.play('growl', ...pan(e.x, e.z)); } } }
+      const retreat=burning.size&&!K_.heavy&&e.kind!=='boss'&&evadeFire(e);
+      if(retreat){
+        vx=retreat[0]*K_.sp*hot*1.16;
+        vz=retreat[1]*K_.sp*hot*1.16;
+      }else if (K_.ranged && e.los && d < 4.5) { vx = -tx * K_.sp * .8; vz = -tz * K_.sp * .8; } else if (!(inR && e.los)) { vx = tx * K_.sp * hot; vz = tz * K_.sp * hot; e.sk = e.move < K_.sp * .3 ? Math.min(1.6, (e.sk || 0) + dt) : Math.max(0, (e.sk || 0) - dt * .7); if (e.sk > .35) { if (!e.sd || (e.sT -= dt) < 0) { e.sd = e.sd ? -e.sd : e.ph % 2 > 1 ? 1 : -1; e.sT = .9 + Math.random() * .8; } vx = (tx * .35 - tz * e.sd) * K_.sp * hot; vz = (tz * .35 + tx * e.sd) * K_.sp * hot; } } else if (!K_.ranged && e.kind !== 'boss') { const o = Math.sin(e.home[0] * 3 + T * .45 + e.home[1]) > 0 ? .75 : -.75; vx = -tz * o; vz = tx * o; if (e.cd > .35 && !e.clip && Math.random() < dt * .5) taunt(e); } else if (K_.ranged) { const s = Math.sin(e.ph * .6 + e.home[0]) > 0 ? 1 : -1; vx = -tz * s * .8; vz = tx * s * .8; } const busy = foes.filter(o => o !== e && o.alive && (o.st === 'wind' || o.st === 'strike') && !o.K.ranged).length; if (!retreat && e.kind !== 'boss' && inR && e.los && e.cd < 0 && (K_.ranged ? foes.filter(o => o !== e && o.alive && o.K.ranged && o.st === 'wind').length < 2 : busy < 2)) { e.st = 'wind'; e.t = 0; e.atk = Math.random() < .5 ? 1 : 0; e.done = false; if (e.kind === 'boss') { e.atk = 1; snd.play('growl', ...pan(e.x, e.z)); } } }
     else if (e.st === 'wind') { if (K_.cast && e.mesh.visible) { e.bones.gL.getWorldPosition(pv); for (let i = 0; i < 3; i++) { const a = Math.random() * 6.3, q = .5 * (1 - e.t / K_.wind) + .05; sparks.add(pv.x + Math.cos(a) * q, pv.y + (Math.random() - .5) * q, pv.z + Math.sin(a) * q, -Math.cos(a) * q * 3, .3, -Math.sin(a) * q * 3, .8, 3, 6, .02 + .03 * e.t, .28, -.5); } } if (!K_.ranged && d > 1.2) { vx = dx / d * K_.sp * .35; vz = dz / d * K_.sp * .35; } if (e.t > K_.wind) { e.st = 'strike'; e.t = 0; e.fy = face; snd.play(K_.ranged && !K_.bow ? 'fire' : e.kind === 'boss' ? 'heavy' : 'swing', ...pan(e.x, e.z)); if (K_.ranged) { const o = new V3(e.x + dx / d * .5, e.y + 1.5, e.z + dz / d * .5); shoot(o.x, o.y, o.z, new V3(P.x + P.vx * d * .05 - o.x, P.y - .25 - o.y, P.z + P.vz * d * .05 - o.z).normalize(), K_.bow ? 19 : 9.5, e.dmg, false, K_.bow, e); } } }
     else if (e.st === 'strike') { face = e.fy; if (!K_.ranged) { if (e.t < .16) { const lg = K_.lunge ? 8.5 : 2.6; vx = Math.sin(e.fy) * lg; vz = Math.cos(e.fy) * lg; } if (!e.done && e.t > .11) { e.done = true; if (e.kind === 'boss') { const hx = e.x + Math.sin(e.fy) * 2.3, hz = e.z + Math.cos(e.fy) * 2.3; snd.play('boom', ...pan(hx, hz)); shake = Math.max(shake, .75); sparks.burst(new V3(hx, .1, hz), 50, 4.5, [.22, .18, .15], -.08, .9, 10); sparks.burst(new V3(hx, .1, hz), 40, 5, [11, 4, .7], .016, .7, 7); if (Math.hypot(P.x - hx, P.z - hz) < 2.6) hitPlayer(e.dmg, e.x, e.z, e); } else { const f = (dx * Math.sin(e.fy) + dz * Math.cos(e.fy)) / d; if (d < K_.reach + .45 && f > .55 && Math.abs(e.y - P.gy) < 1.4) hitPlayer(e.dmg, e.x, e.z, e, red); if (K_.heavy) { const hx = e.x + Math.sin(e.fy) * 1.7, hz = e.z + Math.cos(e.fy) * 1.7; if (W.open(hx / C | 0, hz / C | 0)) { groundFX(hx,hz,1.65,'dust',.48); combatFX.impact(new V3(hx,e.y+.1,hz),{y:1},'stone',1.1); decals.floor(MARK.crack, hx, hz, 1.6); jolt(hx, hz, 1.5, 3.6); chips.burst('stone', hx, e.y + .1, hz, 10, 2.4, .035); sparks.burst(new V3(hx, e.y + .1, hz), 6, .8, [.12, .11, .10], -.5, .9, -.1); shake = Math.max(shake, .4); snd.play('boom', pan(hx, hz)[0], .5); } } } } } if (e.t > .26) { e.st = 'rec'; e.t = 0; } }
     else if (e.st === 'rec') { face = e.yaw; if (e.t > K_.rec) { e.st = 'chase'; e.cd = .25 + Math.random() * .8; } } else if (e.st === 'stagger') { face = e.yaw; if (e.t > (e.sg || .4)) { e.st = 'chase'; e.cd = Math.max(e.cd, .25); } }
@@ -576,6 +664,9 @@ function turnShot(b){
   return true;
 }
 function shots(dt) { let li = 0; bolts = bolts.filter(b => { b.t += dt; const p = b.m.position; let dead = b.t > 4; for (let s = 0; s < 2 && !dead; s++) { p.addScaledVector(b.v, dt / 2); const cx = p.x / C | 0, cz = p.z / C | 0; if (!W.open(cx, cz) || p.y < W.fy(p.x, p.z) + .03 || p.y > W.H[cz * N + cx]) dead = true; for (const o of W.bk.get(cz * N + cx) || []) if (o.r > .4 && p.y < 1.2 && Math.hypot(p.x - o.x, p.z - o.z) < o.r) dead = true; if(dead)break; if (b.mine) {
+      if(!b.arrow&&!b.returned)for(const q of W.breakables){
+        if(q.k==='barrel'&&q.alive&&p.y>(q.y||0)-.03&&p.y<(q.y||0)+.95*q.s&&Math.hypot(q.x-p.x,q.z-p.z)<.4*q.s){dead=true;break;}
+      }
       if(W.works)for(const urn of W.works.urns){
         if(urn.alive && Math.abs(p.y-urn.y-.38*urn.s)<.42*urn.s && Math.hypot(p.x-urn.x,p.z-urn.z)<.32*urn.s){dead=true;break;}
       }
@@ -600,7 +691,9 @@ function shots(dt) { let li = 0; bolts = bolts.filter(b => { b.t += dt; const p 
     if(b.cinder){
       sparks.burst(p,52,6,[14,6,1],.025,.55,5);
       snd.tone(95,32,.44,.18,'sine',pan(p.x,p.z)[0]);
-    } if (W.open(p.x/C|0,p.z/C|0) && p.y-W.fy(p.x,p.z)<.7) groundFX(p.x,p.z,1.45,kind,.50); sparks.burst(p, 40, 4, c, .03, .6, 4); snd.play('boom', ...pan(p.x, p.z)); { const v = b.v.clone().normalize(), bx = p.x - v.x * .35, bz = p.z - v.z * .35; if (!W.open(p.x / C | 0, p.z / C | 0)) { const n = wallNormal(bx, bz, p.x, p.z); decals.add(MARK.scorch, (n.x ? Math.round(p.x / C) * C : p.x) + n.x * .035, p.y, (n.z ? Math.round(p.z / C) * C : p.z) + n.z * .035, n, 1.3, 1.3, undefined, b.mine ? 1 : .6); chips.burst('stone', bx, p.y, bz, 7, 2, .025, { x: n.x * .5, z: n.z * .5 }); } else decals.floor(MARK.scorch, p.x, p.z, p.y < .6 ? 1.5 : 1, p.y < .6 ? 1 : .5); } boom = { p: p.clone(), t: .35, c }; if (b.mine) { shake = Math.max(shake, .2); for (const e of [...foes]) { const dx = e.x - p.x, dz = e.z - p.z, l = Math.hypot(dx, dz); if (e.alive && l < 2.1 + e.K.r * .5) damage(e, b.dmg * (l < .9 + e.K.r ? 1 : .55), { x: dx / (l || 1), z: dz / (l || 1) }, false, 1.1); } for (const q of W.breakables) if (q.alive && Math.hypot(q.x - p.x, q.z - p.z) < 1.7) { const l = Math.hypot(q.x - p.x, q.z - p.z) || 1; smash(q, (q.x - p.x) / l, (q.z - p.z) / l, 5); } phys.blast(p.x, p.y, p.z, 4.2, 6.5); } return false; } if (li < 1) { const l = pool[li++]; l.position.copy(p); l.color.setRGB(c[0] / 9, c[1] / 9, c[2] / 9); l.intensity = 16; } return true; }); if (!li) pool[0].intensity = 0; if (boom) { boom.t -= dt; pool[1].position.copy(boom.p); pool[1].color.setRGB(boom.c[0] / 9, boom.c[1] / 9, boom.c[2] / 9); pool[1].intensity = Math.max(0, boom.t) * 150; if (boom.t <= 0) boom = null; } else pool[1].intensity = 0; }
+    } if (W.open(p.x/C|0,p.z/C|0) && p.y-W.fy(p.x,p.z)<.7) groundFX(p.x,p.z,1.45,kind,.50); sparks.burst(p, 40, 4, c, .03, .6, 4); snd.play('boom', ...pan(p.x, p.z)); { const v = b.v.clone().normalize(), bx = p.x - v.x * .35, bz = p.z - v.z * .35; if (!W.open(p.x / C | 0, p.z / C | 0)) { const n = wallNormal(bx, bz, p.x, p.z); decals.add(MARK.scorch, (n.x ? Math.round(p.x / C) * C : p.x) + n.x * .035, p.y, (n.z ? Math.round(p.z / C) * C : p.z) + n.z * .035, n, 1.3, 1.3, undefined, b.mine ? 1 : .6); chips.burst('stone', bx, p.y, bz, 7, 2, .025, { x: n.x * .5, z: n.z * .5 }); } else decals.floor(MARK.scorch, p.x, p.z, p.y < .6 ? 1.5 : 1, p.y < .6 ? 1 : .5); } boom = { p: p.clone(), t: .35, c }; if (b.mine) { shake = Math.max(shake, .2); for (const e of [...foes]) { const dx = e.x - p.x, dz = e.z - p.z, l = Math.hypot(dx, dz); if (e.alive && l < 2.1 + e.K.r * .5) damage(e, b.dmg * (l < .9 + e.K.r ? 1 : .55), { x: dx / (l || 1), z: dz / (l || 1) }, false, 1.1); } for (const q of W.breakables) if (q.alive && Math.hypot(q.x - p.x, q.z - p.z) < 1.7) { const l = Math.hypot(q.x - p.x, q.z - p.z) || 1; if(hot&&q.k==='barrel'){
+        if(Math.abs(p.y-(q.y||0)-.45)<1.55&&los(W,p.x,p.z,q.x,q.z))ignite(q,1.3);
+      }else smash(q, (q.x - p.x) / l, (q.z - p.z) / l, 5); } phys.blast(p.x, p.y, p.z, 4.2, 6.5); } return false; } if (li < 1) { const l = pool[li++]; l.position.copy(p); l.color.setRGB(c[0] / 9, c[1] / 9, c[2] / 9); l.intensity = 16; } return true; }); if (!li) pool[0].intensity = 0; if (boom) { boom.t -= dt; pool[1].position.copy(boom.p); pool[1].color.setRGB(boom.c[0] / 9, boom.c[1] / 9, boom.c[2] / 9); pool[1].intensity = Math.max(0, boom.t) * 150; if (boom.t <= 0) boom = null; } else pool[1].intensity = 0; }
 let boom = null, ct = 0, mpt = 0;
 // World flames emit a few drifting embers and occasional low-opacity smoke.
 function ambientFlames(){
@@ -627,7 +720,7 @@ function ceilingDrips() {
     q.splash=T+fall;sparks.add(q.x,q.y,q.z,0,0,0,.32,.65,.60,.0055,fall+.045,9);
   }
 }
-function sim(dt) { if (stop > 0) { stop -= dt; dt *= .06; } T += dt; U.uTime.value = T; [gx, gy] = pad(dt); if (state === 'play') { player(dt); millStep(dt); enemies(dt); shots(dt); phys.step(dt, P, foes, rattle); if (state === 'play') { W.traps.step(dt, T, P, foes, hooks); } if (state === 'play') loot(dt); hud(dt); } else if (state === 'dead') { for (const e of foes) if (e.alive && e.seen && e.kind !== 'boss' && (e.st === 'chase' || e.st === 'alert')) { e.st = 'idle'; rest(e); } enemies(dt * .6); shots(dt); hud(dt); } ceilingDrips(); ambientFlames(); sparks.step(dt); combatFX.step(dt); chips.step(dt); trail.step(dt); foeTrail.step(dt, 5); glints.step(dt); if (state === 'play') waves.step(dt, P, null, w => { if (anim().inv > 0) {
+function sim(dt) { if (stop > 0) { stop -= dt; dt *= .06; } T += dt; U.uTime.value = T; [gx, gy] = pad(dt); if (state === 'play') { player(dt); millStep(dt); enemies(dt); shots(dt); if(burning.size)burnStep(dt); phys.step(dt, P, foes, rattle); if (state === 'play') { W.traps.step(dt, T, P, foes, hooks); } if (state === 'play') loot(dt); hud(dt); } else if (state === 'dead') { for (const e of foes) if (e.alive && e.seen && e.kind !== 'boss' && (e.st === 'chase' || e.st === 'alert')) { e.st = 'idle'; rest(e); } enemies(dt * .6); shots(dt); hud(dt); } ceilingDrips(); ambientFlames(); sparks.step(dt); combatFX.step(dt); chips.step(dt); trail.step(dt); foeTrail.step(dt, 5); glints.step(dt); if (state === 'play') waves.step(dt, P, null, w => { if (anim().inv > 0) {
     anim().cinder=6;
     log('Fire caught · Your next bolt is free');
     snd.tone(360,900,.32,.11);
@@ -649,8 +742,8 @@ function menu() { clearCombatFX(); state = 'menu'; if (!P || P.hp <= 0 || !W || 
 let lt = 0, acc = 0, fc = 0, good = 0, cap = 1, ftm = 0; function frame(t) { requestAnimationFrame(frame); if (state === 'load' || state === 'travel') { lt = t; acc = fc = 0; return; } const real = Math.min(.25, (t - lt) / 1000 || .016); lt = t; draw(Math.min(.05, real)); acc += real; fc++; if (acc > .75) { const ms = acc / fc * 1000; if (state === 'play') { $('fps').textContent = `${Math.round(1000 / ms)} fps, ${post.w}×${post.h}\n${renderer.info.render.calls} draws`; } if (S.auto && document.hasFocus()) { if (ms > 18.6 && scale > .5) { cap = scale; scale = Math.max(.5, scale * (ms > 26 ? .8 : .9)); good = 0; resize(); } else if (ms < 17.4 && scale < 1 && ++good > 8) { good = 0; const n = Math.min(1, scale * 1.08); if (n < cap - .01 || ++ftm > 4) { scale = n; ftm = 0; resize(); } } } acc = fc = 0; } }
 // every light that moves is passed to the fog and to the bounce map
 function beams(dt) { const L = post.lights, set = (i, p, r, g, b) => { L[i].p.set(p.x, p.y, p.z, 0); L[i].c.set(r, g, b); }, k = torch.intensity * .085; set(0, torch.position, k, k * .46, k * .17); pool.forEach((l, i) => { const m = l.intensity * .2; set(i + 1, l.position, l.color.r * m, l.color.g * m, l.color.b * m); });
-  let n = 3; for (const t of W.traps.l) if (t.k === 'f' && t.on && n < 5) { const f = 3 + Math.random() * 1.2; set(n++, pv.set(t.o[0] + t.d[0], 1, t.o[2] + t.d[1]), f, f * .4, f * .1); } while (n < 5) L[n++].c.set(0, 0, 0); wallT.forEach((s, i) => post.fx.uW.value[i].set(s.l.position.x, s.l.position.y, s.l.position.z, Q[S.q].torches ? s.f : 0));
-  U.uActorFire.value.set(...W.th.torch); U.uActorPower.value.set(...wallT.map(s=>s.t&&Q[S.q].torches?Math.min(2.2,s.t[3]||1):0));
+  let n = 3; for (const t of W.traps.l) if (t.k === 'f' && t.on && n < 5) { const f = 3 + Math.random() * 1.2; set(n++, pv.set(t.o[0] + t.d[0], 1, t.o[2] + t.d[1]), f, f * .4, f * .1); } while (n < 5) L[n++].c.set(0, 0, 0); wallT.forEach((s, i) => post.fx.uW.value[i].set(s.l.position.x, s.l.position.y, s.l.position.z, Q[S.q].torches ? (s.power??s.f) : 0));
+  U.uActorFire.value.set(...W.th.torch); U.uActorPower.value.set(...wallT.map(s=>s.t&&Q[S.q].torches?Math.min(2.2,s.t[3]||1)*(s.power??s.f):0));
   // Thin the veil as the nave opens up. Keep the low mist over the water.
   if (W.bell) {
     const distance = Math.max(Math.abs(cam.position.x-W.bell.x),Math.abs(cam.position.z-W.bell.z));
@@ -662,7 +755,6 @@ function beams(dt) { const L = post.lights, set = (i, p, r, g, b) => { L[i].p.se
 function draw(dt) { if (state === 'tale' && tale) { dt = Math.min(dt, .05); T += dt; U.uTime.value = T; frameNo++; tale.step(dt); vis(true); view(dt); vm.R.visible = arms.R.group.visible = !!tale.armed.on; wallShadows(dt); sparks.step(dt); if (tale.over) tale.done(); } if (state === 'menu' || (state === 'sets' && back === 'menu')) menuCam(dt); else if (['play', 'dead', 'fade'].includes(state)) { vis(state !== 'dead'); sim(dt); } const u = post.fin.uniforms; u.uHurt.value = hurt; u.uLow.value = P && state !== 'menu' ? clamp(1 - P.hp / P.max / .3, 0, 1) * (.75 + .25 * Math.sin(T * 5)) : 0; u.uExp.value = S.bri; renderer.info.reset(); if (W) beams(dt); U.uContactCount.value=actorContacts(foes,W,cam.position,U.uContacts.value,!!Q[S.q].det); post.render(scene, cam); }
 // ---------------------------------------------------------------- menus
 let back = 'menu'; const resume = () => { stale ? travel(P.depth, null, 900) : play(); }, sets = f => { back = f; state = 'sets'; show('sets'); };
-if ($('mill')) $('mill').onclick=()=>{ millStart=true; enter(true); };
 $('go').onclick = () => { millStart=false; return (bellPreview || qs.has('test') && !qs.has('tale')) ? enter(true) : newRun(); }; $('cont').onclick = () => enter(false); $('res').onclick = resume; $('opt').onclick = () => sets('menu'); $('opt2').onclick = () => sets('pause'); $('back').onclick = () => { state = back; show(back); }; $('quit').onclick = () => { save = null; store.set('hm.run', null); W && (W.depth = 0); menu(); }; $('again').onclick = () => enter(true); $('deeper').onclick = () => travel(P.depth + 1, () => { build(P.depth + 1); keep(); }); $('full').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {}); };
 for (const k of ['q', 'gore', 'auto', 'sens', 'fov', 'bri', 'vol', 'shk']) { const e = $(k); if (e.type === 'checkbox') e.checked = S[k]; else e.value = S[k]; e.oninput = () => { S[k] = e.type === 'checkbox' ? e.checked : +e.value; store.set('hm.set', S); if (k === 'q') { quality(); stale = true; } else if (k === 'auto') { scale = 1; resize(); } else if (k === 'fov') resize(); else if (k === 'vol') snd.set(S.vol); }; }
 async function boot(h) { if (h?.save && !save) save = h.save; const names = { wall: 'Laying the walls', floor: 'Setting flagstones', cobble: 'Packing cobbles', wood: 'Splitting timber', iron: 'Rusting the iron', bone: 'Bleaching bones', carved: 'Carving pillars', cloth: 'Fraying banners', steel: 'Forging steel' }; if (qs.has('q')) S.q = +qs.get('q'); quality();
