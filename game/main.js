@@ -282,14 +282,42 @@ const pan = (x, z) => { const dx = x - P.x, dz = z - P.z, d = Math.hypot(dx, dz)
 function interact() { if (state !== 'play' || !hold || hands.busy()) return; const h = hold; if (!h.act) return h.f(); if (anim().st === 'swing') return; hands.start(h.act, () => { if (state === 'play') h.f(); }); if (h.act === 'turn') snd.play('key', 0, .5); }
 function strike() { // sword arc: enemies, then breakables, then bare stone
   const a = anim(), reach = a.heavy ? 2.75 : 2.45, d = dir(), fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw); let any = false; const wide = a.thrust ? .90 : a.heavy ? .55 : .62;
-  for (const e of foes) { if (!e.alive) continue; const dx = e.x - P.x, dz = e.z - P.z, l = Math.hypot(dx, dz); if (l > reach + e.K.r || (dx * fx + dz * fz) / l < wide || Math.abs(e.y - P.gy) > 1.7 || !aimedAt(a,e) || !los(W,P.x,P.z,e.x,e.z)) continue; any = true; let guarded=false; let m = P.dmg * (a.heavy ? 2.1 : a.combo === 2 ? 1.35 : 1) * (.9 + Math.random() * .2), c = Math.random() < P.crit; if(a.thrust) m *= 2.25; else if (e.st === 'stagger') m *= 1.4; if (c) m *= 1.9; if (e.shield && e.st === 'chase' && !a.heavy && !a.thrust && Math.random() < .45) { guarded=true; m *= .2; snd.play('block', ...pan(e.x, e.z)); sparks.burst(new V3(e.x - fx * .4, e.y + 1.2, e.z - fz * .4), 12, 3, [9, 5, 1.5], .012, .3, 9); combatFX.impact(new V3(e.x - fx * .4,e.y+1.2,e.z-fz*.4),{x:-fx,z:-fz},'metal'); } if (P.leech) P.hp = Math.min(P.max, P.hp + P.leech); const ay = (P.y - e.y + d.y / Math.max(.2, Math.hypot(d.x, d.z)) * Math.max(.6, l - e.K.r * .5)) / e.K.scale, zone = !e.K.human ? 'torso' : ay > 1.44 ? 'head' : ay < .8 ? 'legs' : 'torso'; if (zone === 'head') m *= 1.35;
-    feedback(a,guarded?'guard':a.thrust?'riposte':c||zone==='head'?'critical':'hit');
-    if(a.thrust||(!guarded&&(a.heavy||c))){
+  for (const e of foes) { if (!e.alive) continue; const dx = e.x - P.x, dz = e.z - P.z, l = Math.hypot(dx, dz); if (l > reach + e.K.r || (dx * fx + dz * fz) / l < wide || Math.abs(e.y - P.gy) > 1.7 || !aimedAt(a,e) || !los(W,P.x,P.z,e.x,e.z)) continue; any = true; let m = P.dmg * (a.heavy ? 2.1 : a.combo === 2 ? 1.35 : 1) * (.9 + Math.random() * .2), c = Math.random() < P.crit; if(a.thrust) m *= 2.25; else if (e.st === 'stagger') m *= 1.4; if (c) m *= 1.9; const facing=-(dx*Math.sin(e.yaw)+dz*Math.cos(e.yaw))/(l||1);
+    const covered=e.shield&&!e.lost?.has('uL')&&e.st==='chase'&&e.brace>.58&&facing>.45&&!a.thrust;
+    const broken=covered&&(a.heavy||e.rimTime>0);
+    if(covered){
+      e.rimKick=.26;
+      const point=new V3(e.x-fx*e.K.r,e.y+1.13*e.K.scale,e.z-fz*e.K.r);
+      snd.play('block',...pan(e.x,e.z));
+      sparks.burst(point,broken?32:14,broken?5:3,[9,5,1.5],.012,.36,9);
+      combatFX.impact(point,{x:-fx,z:-fz},broken?'parry':'metal',broken?1.35:1);
+      foeBar(e);
+      if(!broken){
+        e.rimTime=1.3;
+        a.rimHint=1.3;
+        feedback(a,'guard');
+        continue;
+      }
+      e.rimTime=0;
+      e.guardOpen=1.16;
+      e.brace=0;
+      a.rimHint=0;
+      m*=.65;
+      snd.play('chain',...pan(e.x,e.z));
+    }
+    if (P.leech) P.hp = Math.min(P.max, P.hp + P.leech); const ay = (P.y - e.y + d.y / Math.max(.2, Math.hypot(d.x, d.z)) * Math.max(.6, l - e.K.r * .5)) / e.K.scale, zone = !e.K.human ? 'torso' : ay > 1.44 ? 'head' : ay < .8 ? 'legs' : 'torso'; if (zone === 'head') m *= 1.35;
+    feedback(a,a.thrust?'riposte':c||zone==='head'?'critical':'hit');
+    if(a.thrust||broken||a.heavy||c){
       const point=new V3(e.x-fx*e.K.r,e.y+e.K.scale*(zone==='legs'?.58:zone==='head'?1.56:1.1),e.z-fz*e.K.r);
       sparks.burst(point,a.thrust?28:14,3.4,a.thrust?[3,10,12]:[9,4,1],.009,.33,7);
       if(a.thrust){combatFX.impact(point,{x:-fx,z:-fz},'parry',1.15);snd.noise(4800,710,.18,.09,1.3,'bandpass',0,.025);}
     }
-    damage(e, m, { x: fx, z: fz }, c, a.heavy ? 1.6 : .8, zone, a.combo === 0 ? -1 : a.combo === 1 ? 1 : 0); if(a.thrust)break; }
+    damage(e, m, { x: fx, z: fz }, c, a.heavy ? 1.6 : .8, zone, a.combo === 0 ? -1 : a.combo === 1 ? 1 : 0);
+    if(broken&&e.alive){
+      e.st='stagger';e.t=0;e.sg=1.16;
+      parry(a,e,true);
+    }
+    if(a.thrust)break; }
   for (const b of W.breakables) if (b.alive) { const dx = b.x - P.x, dz = b.z - P.z, l = Math.hypot(dx, dz); if (l < 2.15 && (dx * fx + dz * fz) / l > .55 && Math.abs((b.y || 0) - P.gy) < 1.2) { batter(b, a.heavy ? 2 : 1, fx + [.5, -.5, 0, 0][a.combo] * -fz, fz + [.5, -.5, 0, 0][a.combo] * fx, a.heavy ? 4.6 : 2.7); any = true; } }
   for (const c of phys.chains) if (Math.hypot(c.x - P.x, c.z - P.z) < 3 && c.hit(P.x + fx * 1.4, P.z + fz * 1.4, fx + [.8, -.8, 0, 0][a.combo] * -fz, fz + [.8, -.8, 0, 0][a.combo] * fx, P.gy + .8, P.gy + 2.6, a.heavy ? 5 : 3)) { any = true; snd.play('chain'); }
   if(disturbDecor(W,P.x+fx*1.65,P.gy+1.85,P.z+fz*1.65,a.heavy?1.35:1.0,a.heavy?1.5:.8,fx,fz)) snd.play('chain',0,.35);
@@ -620,6 +648,44 @@ function raise(e, i) { for (let t = 0; t < 14; t++) { const a = Math.random() * 
 function footing(e, dt) { const g = W.fy(e.x, e.z); if (e.y > g + .35 || e.vy < 0) { e.vy = (e.vy || 0) - 15 * dt; e.y += e.vy * dt; if (g < -1.5 && e.y < (g > -4 ? g + .9 : -5)) { const spk = g > -4; e.vy = 0; if (spk) { e.y = g + .5; snd.play('smash', ...pan(e.x, e.z)); chips.burst('bone', e.x, e.y, e.z, 20, 2.4, .035); } log(`${e.K.name} ${spk ? 'lands on the spikes' : 'falls into the dark'}`); e.fell = true; e.hp = 0; kill(e, { x: 0, z: 0 }, .4); if (!spk) e.mesh.position.y = -30; } else if (e.y <= g) { e.y = g; e.vy = 0; } } else { e.y += (g - e.y) * (1 - Math.exp(-dt * 16)); e.vy = 0; if (g > -1.5) e.safe = [e.x, e.z]; } }
 const ENV = { get foes() { return foes; }, way: (x0, z0, x1, z1) => { const c = (x1 / C | 0) + (z1 / C | 0) * N; if (!W.open(x1 / C | 0, z1 / C | 0) || W.room[c] !== W.room[(x0 / C | 0) + (z0 / C | 0) * N] || !W.F.way(x0, z0, x1, z1) || W.fy(x1, z1) < -.3 || !los(W, x0, z0, x1, z1)) return false; for (const t of W.traps.l) { const dx = x1 - x0, dz = z1 - z0, u = clamp(((t.x - x0) * dx + (t.z - z0) * dz) / (dx * dx + dz * dz || 1), 0, 1); if (Math.hypot(x0 + dx * u - t.x, z0 + dz * u - t.z) < 2.2) return false; } return true; }, flat: (x, z) => { const h = W.fy(x, z); if (h < -.05) return false; for (let i = 0; i < 6; i++) if (Math.abs(W.fy(x + Math.cos(i) * .6, z + Math.sin(i) * .6) - h) > .04) return false; return true; } }, IDLE = { vx: 0, vz: 0, face: null };
 function foeFx(e) { const near = () => Math.hypot(e.x - cam.position.x, e.z - cam.position.z), w = (x, y, z) => e.mesh.localToWorld(new V3(x, y, z)); return { snd: (k, g) => { const d = near(); if (d < 15) { const [p, v] = pan(e.x, e.z); snd.play(k, p, v * g * (state === 'menu' ? .5 : 1)); } }, puff: (e, f, y) => { if (near() < 14) sparks.burst(w(0, y, f), 6, .5, [.13, .115, .10], -.3, .8, -.05); }, spark: (e, x, y, z) => { if (near() < 12 && Math.random() < .35) { const p = w(x, y, z); sparks.add(p.x, p.y, p.z, (Math.random() - .5) * 1.2, .4 + Math.random(), (Math.random() - .5) * 1.2, 9, 5, 1.6, .006, .3, 7); } }, ember: (e, t) => { if (near() > 14) return; const p = e.bones.gL.getWorldPosition(new V3()), a = t * 6 + Math.random(), q = .11; sparks.add(p.x + Math.cos(a) * q, p.y + .1 + Math.sin(t * 2) * .03, p.z + Math.sin(a) * q, -Math.sin(a) * .5, .12, Math.cos(a) * .5, .8, 3, 6, .02 + Math.random() * .015, .4, -.2); } }; }
+function stance(e,dx,dz,d,dt){
+  const aware=e.seen&&e.los&&(e.st==='chase'||e.st==='alert'||e.st==='wind');
+  const yaw=Math.atan2(dx,dz)-e.yaw,k=1-Math.exp(-dt*9);
+  const turn=aware?clamp(Math.atan2(Math.sin(yaw),Math.cos(yaw)),-.54,.54):0;
+  const pitch=aware?clamp(Math.atan2(e.y+1.62*e.K.scale-P.y,Math.max(.5,d)),-.3,.32):0;
+  e.watchYaw=lerp(e.watchYaw||0,turn,k);
+  e.watchPitch=lerp(e.watchPitch||0,pitch,k);
+  if(!e.shield)return;
+  e.rimKick=Math.max(0,(e.rimKick||0)-dt);
+  e.rimTime=Math.max(0,(e.rimTime||0)-dt);
+  e.guardOpen=Math.max(0,(e.guardOpen||0)-dt);
+  const up=aware&&e.st==='chase'&&d<4.8&&!e.guardOpen&&!e.lost?.has('uL');
+  e.brace=lerp(e.brace||0,up?1:0,k);
+}
+// Use actual foot plant events, independent of frame rate and playback speed.
+function footContact(e,oldPhase,d){
+  if(d>12||e.move<.55||oldPhase==null||e.st==='rise'||e.fell||!e.alive)return;
+  if((oldPhase<.5)===(e.gp<.5))return;
+  const foot=e.gp<.5?'aR':'aL';
+  if(!e.bones[foot]||e.lost?.has(foot))return;
+  const p=e.bones[foot].getWorldPosition(new V3());
+  const y=W.fy(p.x,p.z);
+  if(!Number.isFinite(y)||Math.abs(y-e.y)>.4)return;
+  const heavy=e.K.heavy||e.kind==='boss'||e.kind==='keeper';
+  const [stereo,gain]=pan(p.x,p.z),v=gain*(1-d/12)*(heavy ? .68 : .32);
+  snd.play('step',stereo,v);
+  if(W.F.wet(p.x,p.z)&&y<-.35){
+    // Keep recent player wakes intact in crowded channels.
+    const oldest=U.uFootWaves.value.reduce((a,b)=>a.z<b.z?a:b);
+    if(T-oldest.z>.38)oldest.set(p.x,p.z,T);
+    snd.noise(950,180,.19,.17*v,.85,'bandpass',stereo);
+    p.y=SURFACE;
+    sparks.burst(p,heavy?12:6,heavy?1.4:.84,[.15,.21,.23],-.009,.38,8);
+  }else if(heavy&&d<8){
+    groundFX(p.x,p.z,.47,'dust',.32);
+    snd.tone(92,43,.13,.12*v,'sine',stereo);
+  }
+}
 function enemies(dt) { const fk = (P.z / C | 0) * N + (P.x / C | 0); if (fk !== W.fk) { W.fk = fk; W.ff = W.flow(P.x / C | 0, P.z / C | 0); }
   for (const e of foes) { const dx = P.x - e.x, dz = P.z - e.z, d = Math.hypot(dx, dz); if (e.loose) tumble(e, dt); e.mesh.visible = !!W.seen[(e.z / C | 0) * N + (e.x / C | 0)] || d < 5; e.mesh.userData.lod(d); if (!e.alive) { if (e.fell && e.mesh.position.y < -20) { e.mesh.visible = false; continue; } if (e.mesh.visible) debris(e, dt); if (e.dt > 90) e.mesh.visible = false; continue; } if (d > 45) continue; e.slow = Math.max(0, (e.slow || 0) - dt); const K_ = e.K, hot = (e.kind === 'boss' ? [1, 1, 1.12, 1.28][e.ph3 || 1] : 1) * (e.slow > 0 && e.kind !== 'boss' ? .6 : 1); e.t += dt * hot; e.cd -= dt; e.lt = (e.lt || 0) - dt; if (e.lt < 0) { e.lt = .2 + Math.random() * .1; { const lv = Math.abs(e.y - P.gy) < 1.1; e.los = d < 2.1 && lv || d < 22 && los(W, e.x, e.z, P.x, P.z); e.way = lv && W.F.way(e.x, e.z, P.x, P.z); } if (!e.seen && e.los && d < (e.kind === 'boss' ? 14 : 12) && state === 'play') { e.seen = true; startle(e, 0); snd.play('growl', ...pan(e.x, e.z)); if (e.kind === 'boss') { msg(K_.name, 3500); groundFX(e.x,e.z,3.6,'dust',1.1); combatFX.pulse(new V3(e.x,e.y+1.5,e.z),'boss',.65,.7); foeBar(e); } for (const o of foes) if (!o.seen && Math.hypot(o.x - e.x, o.z - e.z) < 6) { o.seen = true; startle(o, .15 + Math.random() * .35); } } } if (e.kind === 'boss' && e.seen) foeBar(e);
     const red = !!K_.heavy || e.kind === 'boss'; if (e.st === 'wind' && !e.gl && e.t > (e.wT || K_.wind) - .42) { e.gl = true; const b = e.kind === 'spider' ? e.bones.head : K_.cast ? e.bones.gL : K_.bow ? e.bones.shd : e.bones.wpn; if (e.mesh.visible) glints.fire(b, new V3(0, 0, e.kind === 'spider' ? .2 : K_.bow || K_.cast ? 0 : .62), red, red ? 1.4 : 1); if (red) snd.play('warn', ...pan(e.x, e.z)); } if (e.st !== 'wind') e.gl = false;
@@ -632,11 +698,16 @@ function enemies(dt) { const fk = (P.z / C | 0) * N + (P.x / C | 0); if (fk !== 
       if(retreat){
         vx=retreat[0]*K_.sp*hot*1.16;
         vz=retreat[1]*K_.sp*hot*1.16;
-      }else if (K_.ranged && e.los && d < 4.5) { vx = -tx * K_.sp * .8; vz = -tz * K_.sp * .8; } else if (!(inR && e.los)) { vx = tx * K_.sp * hot; vz = tz * K_.sp * hot; e.sk = e.move < K_.sp * .3 ? Math.min(1.6, (e.sk || 0) + dt) : Math.max(0, (e.sk || 0) - dt * .7); if (e.sk > .35) { if (!e.sd || (e.sT -= dt) < 0) { e.sd = e.sd ? -e.sd : e.ph % 2 > 1 ? 1 : -1; e.sT = .9 + Math.random() * .8; } vx = (tx * .35 - tz * e.sd) * K_.sp * hot; vz = (tz * .35 + tx * e.sd) * K_.sp * hot; } } else if (!K_.ranged && e.kind !== 'boss') { const o = Math.sin(e.home[0] * 3 + T * .45 + e.home[1]) > 0 ? .75 : -.75; vx = -tz * o; vz = tx * o; if (e.cd > .35 && !e.clip && Math.random() < dt * .5) taunt(e); } else if (K_.ranged) { const s = Math.sin(e.ph * .6 + e.home[0]) > 0 ? 1 : -1; vx = -tz * s * .8; vz = tx * s * .8; } const busy = foes.filter(o => o !== e && o.alive && (o.st === 'wind' || o.st === 'strike') && !o.K.ranged).length; if (!retreat && e.kind !== 'boss' && inR && e.los && e.cd < 0 && (K_.ranged ? foes.filter(o => o !== e && o.alive && o.K.ranged && o.st === 'wind').length < 2 : busy < 2)) { e.st = 'wind'; e.t = 0; e.atk = Math.random() < .5 ? 1 : 0; e.done = false; if (e.kind === 'boss') { e.atk = 1; snd.play('growl', ...pan(e.x, e.z)); } } }
+      }else if (K_.ranged && e.los && d < 4.5) { vx = -tx * K_.sp * .8; vz = -tz * K_.sp * .8; } else if (!(inR && e.los)) { vx = tx * K_.sp * hot; vz = tz * K_.sp * hot; e.sk = e.move < K_.sp * .3 ? Math.min(1.6, (e.sk || 0) + dt) : Math.max(0, (e.sk || 0) - dt * .7); if (e.sk > .35) { if (!e.sd || (e.sT -= dt) < 0) { e.sd = e.sd ? -e.sd : e.ph % 2 > 1 ? 1 : -1; e.sT = .9 + Math.random() * .8; } vx = (tx * .35 - tz * e.sd) * K_.sp * hot; vz = (tz * .35 + tx * e.sd) * K_.sp * hot; } } else if (!K_.ranged && e.kind !== 'boss') { const o = Math.sin(e.home[0] * 3 + T * .45 + e.home[1]) > 0 ? .75 : -.75; vx = -tz * o; vz = tx * o; if (e.cd > .35 && !e.clip && Math.random() < dt * .5) taunt(e); } else if (K_.ranged) { const s = Math.sin(e.ph * .6 + e.home[0]) > 0 ? 1 : -1; vx = -tz * s * .8; vz = tx * s * .8; } const busy = foes.filter(o => o !== e && o.alive && (o.st === 'wind' || o.st === 'strike') && !o.K.ranged).length; if (!retreat && !(e.rimTime>.52) && e.kind !== 'boss' && inR && e.los && e.cd < 0 && (K_.ranged ? foes.filter(o => o !== e && o.alive && o.K.ranged && o.st === 'wind').length < 2 : busy < 2)) { e.st = 'wind'; e.t = 0; e.atk = Math.random() < .5 ? 1 : 0; e.done = false; if (e.kind === 'boss') { e.atk = 1; snd.play('growl', ...pan(e.x, e.z)); } } }
     else if (e.st === 'wind') { if (K_.cast && e.mesh.visible) { e.bones.gL.getWorldPosition(pv); for (let i = 0; i < 3; i++) { const a = Math.random() * 6.3, q = .5 * (1 - e.t / K_.wind) + .05; sparks.add(pv.x + Math.cos(a) * q, pv.y + (Math.random() - .5) * q, pv.z + Math.sin(a) * q, -Math.cos(a) * q * 3, .3, -Math.sin(a) * q * 3, .8, 3, 6, .02 + .03 * e.t, .28, -.5); } } if (!K_.ranged && d > 1.2) { vx = dx / d * K_.sp * .35; vz = dz / d * K_.sp * .35; } if (e.t > K_.wind) { e.st = 'strike'; e.t = 0; e.fy = face; snd.play(K_.ranged && !K_.bow ? 'fire' : e.kind === 'boss' ? 'heavy' : 'swing', ...pan(e.x, e.z)); if (K_.ranged) { const o = new V3(e.x + dx / d * .5, e.y + 1.5, e.z + dz / d * .5); shoot(o.x, o.y, o.z, new V3(P.x + P.vx * d * .05 - o.x, P.y - .25 - o.y, P.z + P.vz * d * .05 - o.z).normalize(), K_.bow ? 19 : 9.5, e.dmg, false, K_.bow, e); } } }
     else if (e.st === 'strike') { face = e.fy; if (!K_.ranged) { if (e.t < .16) { const lg = K_.lunge ? 8.5 : 2.6; vx = Math.sin(e.fy) * lg; vz = Math.cos(e.fy) * lg; } if (!e.done && e.t > .11) { e.done = true; if (e.kind === 'boss') { const hx = e.x + Math.sin(e.fy) * 2.3, hz = e.z + Math.cos(e.fy) * 2.3; snd.play('boom', ...pan(hx, hz)); shake = Math.max(shake, .75); sparks.burst(new V3(hx, .1, hz), 50, 4.5, [.22, .18, .15], -.08, .9, 10); sparks.burst(new V3(hx, .1, hz), 40, 5, [11, 4, .7], .016, .7, 7); if (Math.hypot(P.x - hx, P.z - hz) < 2.6) hitPlayer(e.dmg, e.x, e.z, e); } else { const f = (dx * Math.sin(e.fy) + dz * Math.cos(e.fy)) / d; if (d < K_.reach + .45 && f > .55 && Math.abs(e.y - P.gy) < 1.4) hitPlayer(e.dmg, e.x, e.z, e, red); if (K_.heavy) { const hx = e.x + Math.sin(e.fy) * 1.7, hz = e.z + Math.cos(e.fy) * 1.7; if (W.open(hx / C | 0, hz / C | 0)) { groundFX(hx,hz,1.65,'dust',.48); combatFX.impact(new V3(hx,e.y+.1,hz),{y:1},'stone',1.1); decals.floor(MARK.crack, hx, hz, 1.6); jolt(hx, hz, 1.5, 3.6); chips.burst('stone', hx, e.y + .1, hz, 10, 2.4, .035); sparks.burst(new V3(hx, e.y + .1, hz), 6, .8, [.12, .11, .10], -.5, .9, -.1); shake = Math.max(shake, .4); snd.play('boom', pan(hx, hz)[0], .5); } } } } } if (e.t > .26) { e.st = 'rec'; e.t = 0; } }
     else if (e.st === 'rec') { face = e.yaw; if (e.t > K_.rec) { e.st = 'chase'; e.cd = .25 + Math.random() * .8; } } else if (e.st === 'stagger') { face = e.yaw; if (e.t > (e.sg || .4)) { e.st = 'chase'; e.cd = Math.max(e.cd, .25); } }
-    for (const o of foes) if (o !== e && o.alive) { const ax = e.x - o.x, az = e.z - o.z, q = Math.hypot(ax, az), m = e.K.r + o.K.r + .15; if (q < m && q > .001) { vx += ax / q * (m - q) * 6; vz += az / q * (m - q) * 6; } } const g = 1 - Math.exp(-dt * 8); e.v.x += (vx - e.v.x) * g; e.v.z += (vz - e.v.z) * g; const ox = e.x, oz = e.z; e.x += (e.v.x + e.kb.x) * dt; e.z += (e.v.z + e.kb.z) * dt; e.kb.multiplyScalar(Math.exp(-dt * 7)); collide(W, e, e.K.r, e.y, Math.hypot(e.kb.x, e.kb.z) < 1.5 && W.fy(e.x, e.z) > -1.5); footing(e, dt); e.move = Math.hypot(e.x - ox, e.z - oz) / Math.max(dt, .001); let dy = face - e.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); e.yaw += dy * (1 - Math.exp(-dt * (e.st === 'wind' ? 4 : 7))); if (e.alive) e.mesh.position.set(e.x, e.st === 'rise' ? -1.8 * (1 - Math.min(1, e.t / 1.2)) ** 2 : e.y, e.z); e.mesh.rotation.y = e.yaw; if (e.mesh.visible) { if (e.clip) setFx(e.fx ||= foeFx(e)); pose(e, dt * hot); if (e.st === 'strike' && K_.human && !K_.ranged && e.t < .2 && e.mesh.visible) { e.bones.wpn.updateWorldMatrix(true, false); foeTrail.add(e.bones.wpn.localToWorld(new V3(0, 0, .3)), e.bones.wpn.localToWorld(new V3(0, 0, e.kind === 'boss' ? 1.1 : .75)),e,e.kind==='boss'?1.45:1); } } } }
+    for (const o of foes) if (o !== e && o.alive) { const ax = e.x - o.x, az = e.z - o.z, q = Math.hypot(ax, az), m = e.K.r + o.K.r + .15; if (q < m && q > .001) { vx += ax / q * (m - q) * 6; vz += az / q * (m - q) * 6; } } const g = 1 - Math.exp(-dt * 8); e.v.x += (vx - e.v.x) * g; e.v.z += (vz - e.v.z) * g; const ox = e.x, oz = e.z; e.x += (e.v.x + e.kb.x) * dt; e.z += (e.v.z + e.kb.z) * dt; e.kb.multiplyScalar(Math.exp(-dt * 7)); collide(W, e, e.K.r, e.y, Math.hypot(e.kb.x, e.kb.z) < 1.5 && W.fy(e.x, e.z) > -1.5); footing(e, dt); e.move = Math.hypot(e.x - ox, e.z - oz) / Math.max(dt, .001); let dy = face - e.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); e.yaw += dy * (1 - Math.exp(-dt * (e.st === 'wind' ? 4 : 7))); if (e.alive) e.mesh.position.set(e.x, e.st === 'rise' ? -1.8 * (1 - Math.min(1, e.t / 1.2)) ** 2 : e.y, e.z); e.mesh.rotation.y = e.yaw; if(K_.human)stance(e,dx,dz,d,dt);
+    if (e.mesh.visible) {
+      const phase=e.gp;
+      if (e.clip) setFx(e.fx ||= foeFx(e));
+      pose(e, dt * hot);
+      if(K_.human)footContact(e,phase,d); if (e.st === 'strike' && K_.human && !K_.ranged && e.t < .2 && e.mesh.visible) { e.bones.wpn.updateWorldMatrix(true, false); foeTrail.add(e.bones.wpn.localToWorld(new V3(0, 0, .3)), e.bones.wpn.localToWorld(new V3(0, 0, e.kind === 'boss' ? 1.1 : .75)),e,e.kind==='boss'?1.45:1); } } } }
 // Redirect the actual projectile once. A moving shooter can still evade it.
 function turnShot(b){
   const a=anim(),v=b.v,p=b.m.position;
